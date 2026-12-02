@@ -26,13 +26,15 @@ Camera access is allowed on `localhost`. Camera access from a phone to a compute
 5. For best thresholds, sit in your good posture and tap **Calibrate**.
 6. Bad posture must remain above the threshold for 1 second before an alert appears.
 7. Use **Switch camera** while the camera is open to choose the front or back camera on a phone.
+8. Start a session to time the check. Pause or finish it whenever you like; the session report summarizes time with errors and duration per incorrect posture, including the longest continuous interval.
 
 ## Check a squat
 
 1. Select **Exercises** and choose **Bodyweight squat**.
 2. Position the camera at hip height, side-on, with your full body in frame.
-3. Start the camera and stand tall; the app tracks knee bend, squat depth, torso lean, and completed reps.
-4. Use the on-screen feedback as a form guide. Camera-based estimates are approximate and are not a substitute for professional coaching.
+3. Start the camera and begin a session, then stand tall; the app tracks knee bend, squat depth, torso lean, and completed reps.
+4. Tap **Complete set** after each set. Pause or finish the session to review reps, sets, time with form issues, and the total and longest duration for each detected issue.
+5. Use the on-screen feedback as a form guide. Camera-based estimates are approximate and are not a substitute for professional coaching.
 
 ## Deploy on Netlify
 

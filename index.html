@@ -43,6 +43,25 @@
         </button>
       </section>
 
+      <section class="session-panel" aria-label="Tracking session">
+        <div class="session-summary">
+          <div>
+            <p class="eyebrow">Current session</p>
+            <strong id="sessionTimer" class="session-timer">00:00</strong>
+          </div>
+          <div class="session-actions">
+            <button id="sessionStartButton" class="text-button" type="button" disabled>Start session</button>
+            <button id="sessionPauseButton" class="text-button" type="button" hidden>Pause</button>
+            <button id="sessionFinishButton" class="text-button" type="button" hidden>Finish</button>
+          </div>
+        </div>
+        <p id="sessionHint" class="session-hint">Start the camera, choose a mode, then begin your session.</p>
+        <div id="setControls" class="set-controls" hidden>
+          <span><strong id="setCount">0</strong> sets</span>
+          <button id="completeSetButton" class="text-button" type="button" disabled>Complete set</button>
+        </div>
+      </section>
+
       <section id="postureControls" class="controls" aria-label="Posture checks">
         <div class="section-heading">
           <h2>Checks</h2>
@@ -112,6 +131,18 @@
             <strong id="torsoMetric">—</strong>
           </article>
         </div>
+      </section>
+
+      <section id="sessionReport" class="alerts session-report" aria-live="polite" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Session complete</p>
+            <h2 id="reportTitle">Session analytics</h2>
+          </div>
+          <button id="newSessionButton" class="text-button" type="button">New session</button>
+        </div>
+        <div id="reportSummary" class="report-summary"></div>
+        <div id="reportIssues" class="report-issues"></div>
       </section>
     </main>
 

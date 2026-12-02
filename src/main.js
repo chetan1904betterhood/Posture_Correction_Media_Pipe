@@ -25,6 +25,19 @@ const depthMetric = document.querySelector("#depthMetric");
 const depthMetricCard = document.querySelector("#depthMetricCard");
 const torsoMetric = document.querySelector("#torsoMetric");
 const torsoMetricCard = document.querySelector("#torsoMetricCard");
+const sessionTimer = document.querySelector("#sessionTimer");
+const sessionHint = document.querySelector("#sessionHint");
+const sessionStartButton = document.querySelector("#sessionStartButton");
+const sessionPauseButton = document.querySelector("#sessionPauseButton");
+const sessionFinishButton = document.querySelector("#sessionFinishButton");
+const setControls = document.querySelector("#setControls");
+const setCount = document.querySelector("#setCount");
+const completeSetButton = document.querySelector("#completeSetButton");
+const sessionReport = document.querySelector("#sessionReport");
+const reportTitle = document.querySelector("#reportTitle");
+const reportSummary = document.querySelector("#reportSummary");
+const reportIssues = document.querySelector("#reportIssues");
+const newSessionButton = document.querySelector("#newSessionButton");
 
 const DEFAULT_LIMITS = {
   neckSide: 15,
@@ -42,6 +55,14 @@ let calibrating = false;
 let facingMode = "user";
 let mode = "posture";
 let squatTracking = { descending: false, reachedDepth: false, reps: 0, lastRepMessage: "" };
+let session = null;
+
+const ISSUE_LABELS = {
+  neckSide: "Neck — Side",
+  neckFront: "Neck — Front",
+  torsoLean: "Torso lean",
+  squatDepth: "Squat depth",
+};
 
 function updateCameraMirror() {
   const mirror = facingMode === "user";
@@ -58,6 +79,243 @@ function showToast(message, duration = 4000) {
 
 function selectedChecks() {
   return checkboxes.filter((checkbox) => checkbox.checked).map((checkbox) => checkbox.value);
+}
+
+function formatDuration(milliseconds) {
+  const totalSeconds = Math.floor(Math.max(0, milliseconds) / 1000);
+  const seconds = String(totalSeconds % 60).padStart(2, "0");
+  const minutes = String(Math.floor(totalSeconds / 60) % 60).padStart(2, "0");
+  const hours = Math.floor(totalSeconds / 3600);
+  return hours ? `${hours}:${minutes}:${seconds}` : `${minutes}:${seconds}`;
+}
+
+function formatTrackedDuration(milliseconds) {
+  return milliseconds < 60000
+    ? `${(Math.max(0, milliseconds) / 1000).toFixed(1)}s`
+    : formatDuration(milliseconds);
+}
+
+function sessionElapsedAt(now) {
+  return session.elapsedMs + (session.running ? now - session.startedAt : 0);
+}
+
+function closeSessionIssues(elapsedAt) {
+  for (const [name, startedAt] of Object.entries(session.activeIssues)) {
+    session.issueIntervals[name].push({ start: startedAt, end: elapsedAt });
+    delete session.activeIssues[name];
+  }
+}
+
+function updateSessionIssues(issueNames, now) {
+  if (!session?.running) return;
+
+  const elapsedAt = sessionElapsedAt(now);
+  const currentIssues = new Set(issueNames);
+  for (const [name, startedAt] of Object.entries(session.activeIssues)) {
+    if (!currentIssues.has(name)) {
+      session.issueIntervals[name].push({ start: startedAt, end: elapsedAt });
+      delete session.activeIssues[name];
+    }
+  }
+  for (const name of currentIssues) {
+    if (session.activeIssues[name] == null) {
+      session.activeIssues[name] = elapsedAt;
+      session.issueIntervals[name] ??= [];
+    }
+  }
+}
+
+function updateSessionControls() {
+  const running = Boolean(session?.running);
+  const hasSession = Boolean(session);
+  sessionStartButton.disabled = !stream || hasSession;
+  sessionPauseButton.hidden = !hasSession;
+  sessionPauseButton.textContent = running ? "Pause" : "Resume";
+  sessionFinishButton.hidden = !hasSession;
+  sessionPauseButton.disabled = !stream;
+  completeSetButton.disabled = !running || !stream ||
+    squatTracking.reps <= (session?.repsAtLastSet ?? 0);
+  setControls.hidden = mode !== "exercise" || !hasSession || session.mode !== "exercise";
+  setCount.textContent = String(session?.sets.length ?? 0);
+  sessionTimer.textContent = formatDuration(
+    hasSession ? sessionElapsedAt(performance.now()) : 0
+  );
+
+  const modeLocked = hasSession;
+  modeButtons.forEach((button) => {
+    button.disabled = modeLocked;
+  });
+  checkboxes.forEach((checkbox) => {
+    checkbox.disabled = modeLocked;
+  });
+  calibrateButton.disabled = !stream || modeLocked;
+
+  if (!hasSession) {
+    sessionHint.textContent = stream
+      ? "Start a session to record posture or exercise analytics."
+      : "Start the camera, choose a mode, then begin your session.";
+  } else if (running) {
+    sessionHint.textContent = stream
+      ? "Tracking is active. Pause for a break or finish to view your analytics."
+      : "Camera stopped; session paused. Restart the camera to resume tracking.";
+  } else {
+    sessionHint.textContent = stream
+      ? "Session paused. Resume when you are ready, or finish to view analytics."
+      : "Session paused. Restart the camera to resume, or finish to view analytics.";
+  }
+}
+
+function startSession() {
+  if (!stream || session) return;
+
+  session = {
+    mode,
+    running: true,
+    startedAt: performance.now(),
+    elapsedMs: 0,
+    activeIssues: {},
+    issueIntervals: {},
+    repsAtLastSet: 0,
+    sets: [],
+  };
+  sessionReport.hidden = true;
+  badSince = { neckSide: null, neckFront: null };
+  if (mode === "exercise") {
+    squatTracking = { descending: false, reachedDepth: false, reps: 0, lastRepMessage: "" };
+    repCount.textContent = "0";
+    squatFeedback.textContent = "Stand tall to begin your first rep.";
+    kneeMetric.textContent = "—";
+    depthMetric.textContent = "Waiting";
+    torsoMetric.textContent = "—";
+    depthMetricCard.classList.remove("good", "needs-work");
+    torsoMetricCard.classList.remove("good", "needs-work");
+  }
+  updateSessionControls();
+}
+
+function pauseSession() {
+  if (!session?.running) return;
+
+  const now = performance.now();
+  const elapsedAt = sessionElapsedAt(now);
+  closeSessionIssues(elapsedAt);
+  session.elapsedMs = elapsedAt;
+  session.running = false;
+  updateSessionControls();
+}
+
+function resumeSession() {
+  if (!session || session.running || !stream) return;
+  session.startedAt = performance.now();
+  session.running = true;
+  updateSessionControls();
+}
+
+function completeSet() {
+  if (!session?.running || session.mode !== "exercise") return;
+  const reps = squatTracking.reps - session.repsAtLastSet;
+  if (reps <= 0) return;
+
+  session.sets.push({ reps });
+  session.repsAtLastSet = squatTracking.reps;
+  updateSessionControls();
+}
+
+function mergeIntervals(intervals) {
+  const sorted = intervals
+    .filter((interval) => interval.end > interval.start)
+    .sort((a, b) => a.start - b.start);
+  const merged = [];
+  for (const interval of sorted) {
+    const previous = merged[merged.length - 1];
+    if (previous && interval.start <= previous.end) {
+      previous.end = Math.max(previous.end, interval.end);
+    } else {
+      merged.push({ ...interval });
+    }
+  }
+  return merged;
+}
+
+function renderSessionReport(completedSession) {
+  const elapsedMs = completedSession.elapsedMs;
+  const issueStats = Object.entries(completedSession.issueIntervals).map(([name, intervals]) => {
+    const durations = intervals.map((interval) => interval.end - interval.start);
+    return {
+      name,
+      duration: durations.reduce((sum, duration) => sum + duration, 0),
+      longest: Math.max(0, ...durations),
+    };
+  }).filter((issue) => issue.duration > 0);
+  const allIntervals = Object.values(completedSession.issueIntervals).flat();
+  const errorMs = mergeIntervals(allIntervals)
+    .reduce((sum, interval) => sum + interval.end - interval.start, 0);
+  const stats = [
+    ["Session duration", formatDuration(elapsedMs)],
+    ["Time with any issue", formatTrackedDuration(errorMs)],
+  ];
+
+  if (completedSession.mode === "exercise") {
+    stats.push(
+      ["Completed reps", String(squatTracking.reps)],
+      ["Completed sets", String(completedSession.sets.length)],
+      [
+        "Reps per set",
+        completedSession.sets.map((set) => set.reps).join(", ") || "Not recorded",
+      ]
+    );
+    reportTitle.textContent = "Squat session analytics";
+  } else {
+    reportTitle.textContent = "Posture session analytics";
+  }
+
+  reportSummary.replaceChildren();
+  for (const [label, value] of stats) {
+    const card = document.createElement("div");
+    card.className = "report-stat";
+    const title = document.createElement("span");
+    title.textContent = label;
+    const result = document.createElement("strong");
+    result.textContent = value;
+    card.append(title, result);
+    reportSummary.append(card);
+  }
+
+  reportIssues.replaceChildren();
+  if (!issueStats.length) {
+    const empty = document.createElement("p");
+    empty.className = "report-empty";
+    empty.textContent = "No incorrect posture or form issues were detected.";
+    reportIssues.append(empty);
+  } else {
+    for (const issue of issueStats) {
+      const row = document.createElement("div");
+      row.className = "report-issue";
+      const label = document.createElement("span");
+      label.textContent = `${ISSUE_LABELS[issue.name]} · longest ${formatTrackedDuration(issue.longest)}`;
+      const duration = document.createElement("strong");
+      duration.textContent = formatTrackedDuration(issue.duration);
+      row.append(label, duration);
+      reportIssues.append(row);
+    }
+  }
+  sessionReport.hidden = false;
+  sessionReport.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function finishSession() {
+  if (!session) return;
+  if (session.running) {
+    const now = performance.now();
+    const elapsedAt = sessionElapsedAt(now);
+    closeSessionIssues(elapsedAt);
+    session.elapsedMs = elapsedAt;
+    session.running = false;
+  }
+
+  renderSessionReport(session);
+  session = null;
+  updateSessionControls();
 }
 
 function angleBetweenPoints(a, b) {
@@ -189,6 +447,7 @@ function setMode(nextMode) {
   exerciseResults.hidden = !exerciseMode;
   postureWarning.hidden = true;
   badSince = { neckSide: null, neckFront: null };
+  updateSessionControls();
 }
 
 function updateSquatResults(measurements) {
@@ -252,6 +511,7 @@ function updateSquatResults(measurements) {
     ? (kneeAngle < 120 ? (deepEnough ? "Good" : "Shallow") : "In progress")
     : "Standing";
   squatFeedback.textContent = feedback;
+  updateSessionControls();
 }
 
 async function createPoseLandmarker() {
@@ -316,6 +576,7 @@ async function startCamera() {
     switchCameraButton.hidden = false;
     statusBadge.textContent = "Camera live";
     statusBadge.classList.add("live");
+    updateSessionControls();
 
     await detectFrame();
   } catch (error) {
@@ -323,11 +584,13 @@ async function startCamera() {
     cameraButton.disabled = false;
     cameraButton.textContent = "Start camera";
     statusBadge.textContent = "Camera off";
+    updateSessionControls();
     showToast(error.message || "Could not start the camera.");
   }
 }
 
 function stopCamera() {
+  pauseSession();
   if (animationFrame) cancelAnimationFrame(animationFrame);
   animationFrame = null;
   if (stream) stream.getTracks().forEach((track) => track.stop());
@@ -344,14 +607,17 @@ function stopCamera() {
   updateCameraMirror();
   results.innerHTML = '<p class="empty-result">Start the camera to see posture angles.</p>';
   badSince = { neckSide: null, neckFront: null };
-  squatTracking = { descending: false, reachedDepth: false, reps: 0, lastRepMessage: "" };
-  repCount.textContent = "0";
-  squatFeedback.textContent = "Start the camera and stand side-on to begin.";
-  kneeMetric.textContent = "—";
-  depthMetric.textContent = "Waiting";
-  torsoMetric.textContent = "—";
-  depthMetricCard.classList.remove("good", "needs-work");
-  torsoMetricCard.classList.remove("good", "needs-work");
+  if (!session) {
+    squatTracking = { descending: false, reachedDepth: false, reps: 0, lastRepMessage: "" };
+    repCount.textContent = "0";
+    squatFeedback.textContent = "Start the camera and stand side-on to begin.";
+    kneeMetric.textContent = "—";
+    depthMetric.textContent = "Waiting";
+    torsoMetric.textContent = "—";
+    depthMetricCard.classList.remove("good", "needs-work");
+    torsoMetricCard.classList.remove("good", "needs-work");
+  }
+  updateSessionControls();
 }
 
 function resizeCanvas() {
@@ -409,10 +675,20 @@ function detectFrame() {
       drawSkeleton(points);
 
       if (mode === "exercise") {
-        updateSquatResults(getSquatMeasurements(points));
+        const measurements = getSquatMeasurements(points);
+        updateSquatResults(measurements);
+        const issues = [];
+        if (measurements && squatTracking.descending) {
+          if (measurements.torsoLean > 55) issues.push("torsoLean");
+          if (measurements.kneeAngle < 120 && !measurements.deepEnough) {
+            issues.push("squatDepth");
+          }
+        }
+        updateSessionIssues(issues, performance.now());
       } else {
         const partResults = {};
         const now = performance.now();
+        const issues = [];
         for (const name of selectedChecks()) {
           const result = CHECKS[name](points);
           if (!result) {
@@ -423,6 +699,7 @@ function detectFrame() {
 
           if (result.bad) {
             badSince[name] ??= now;
+            issues.push(name);
           } else {
             badSince[name] = null;
           }
@@ -430,9 +707,11 @@ function detectFrame() {
           const alert = Boolean(badSince[name] && now - badSince[name] > BAD_SECONDS * 1000);
           partResults[name] = { ...result, alert };
         }
+        updateSessionIssues(issues, now);
         updateResultCards(partResults);
       }
     } else {
+      updateSessionIssues([], performance.now());
       badSince = { neckSide: null, neckFront: null };
       postureWarning.hidden = true;
       if (mode === "exercise") {
@@ -491,6 +770,20 @@ function calibrate() {
 
 cameraButton.addEventListener("click", startCamera);
 calibrateButton.addEventListener("click", calibrate);
+sessionStartButton.addEventListener("click", startSession);
+sessionPauseButton.addEventListener("click", () => {
+  if (session?.running) {
+    pauseSession();
+  } else {
+    resumeSession();
+  }
+});
+sessionFinishButton.addEventListener("click", finishSession);
+completeSetButton.addEventListener("click", completeSet);
+newSessionButton.addEventListener("click", () => {
+  sessionReport.hidden = true;
+  updateSessionControls();
+});
 modeButtons.forEach((button) => {
   button.addEventListener("click", () => setMode(button.dataset.mode));
 });
@@ -535,3 +828,10 @@ checkboxes.forEach((checkbox) => {
 window.addEventListener("resize", () => {
   if (stream) resizeCanvas();
 });
+
+window.setInterval(() => {
+  if (session?.running) {
+    sessionTimer.textContent = formatDuration(sessionElapsedAt(performance.now()));
+  }
+}, 250);
+updateSessionControls();

@@ -301,11 +301,66 @@ canvas {
 
 .controls,
 .alerts,
-.exercise-panel {
+.exercise-panel,
+.session-panel {
   margin-top: 16px;
   border: 1px solid #e5e8e4;
   border-radius: 16px;
   background: #fff;
+}
+
+.session-panel {
+  padding: 12px 16px;
+}
+
+.session-summary,
+.session-actions,
+.set-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.session-summary .eyebrow {
+  margin-bottom: 3px;
+}
+
+.session-timer {
+  color: #303832;
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.035em;
+}
+
+.session-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.session-hint {
+  margin: 8px 0 0;
+  color: #777e79;
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
+.set-controls {
+  justify-content: flex-start;
+  margin-top: 10px;
+  border-top: 1px solid #eff1ef;
+  padding-top: 10px;
+  color: #59635b;
+  font-size: 0.8rem;
+}
+
+.set-controls span {
+  margin-right: auto;
+}
+
+.set-controls strong {
+  color: #303832;
+  font-variant-numeric: tabular-nums;
 }
 
 .controls {
@@ -315,6 +370,64 @@ canvas {
 .alerts,
 .exercise-panel {
   padding: 12px 16px 16px;
+}
+
+.report-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+
+.report-stat {
+  display: grid;
+  gap: 5px;
+  border: 1px solid #e8ebe8;
+  border-radius: 11px;
+  padding: 10px;
+  background: #fbfcfb;
+}
+
+.report-stat span {
+  color: #777e79;
+  font-size: 0.7rem;
+}
+
+.report-stat strong {
+  color: #303832;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-issues {
+  display: grid;
+  gap: 8px;
+}
+
+.report-issue {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid #eff1ef;
+  padding: 9px 2px 2px;
+  font-size: 0.8rem;
+}
+
+.report-issue span {
+  color: #59635b;
+}
+
+.report-issue strong {
+  color: #a64e2e;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.report-empty {
+  margin: 0;
+  color: #39704b;
+  font-size: 0.82rem;
 }
 
 .section-heading {
