@@ -30,9 +30,15 @@ const sessionHint = document.querySelector("#sessionHint");
 const sessionStartButton = document.querySelector("#sessionStartButton");
 const sessionPauseButton = document.querySelector("#sessionPauseButton");
 const sessionFinishButton = document.querySelector("#sessionFinishButton");
+const sessionTimerLabel = document.querySelector("#sessionTimerLabel");
+const postureSessionSettings = document.querySelector("#postureSessionSettings");
+const exerciseSessionSettings = document.querySelector("#exerciseSessionSettings");
+const postureDurationInput = document.querySelector("#postureDurationInput");
+const targetRepsInput = document.querySelector("#targetRepsInput");
+const targetSetsInput = document.querySelector("#targetSetsInput");
 const setControls = document.querySelector("#setControls");
 const setCount = document.querySelector("#setCount");
-const completeSetButton = document.querySelector("#completeSetButton");
+const repProgress = document.querySelector("#repProgress");
 const sessionReport = document.querySelector("#sessionReport");
 const reportTitle = document.querySelector("#reportTitle");
 const reportSummary = document.querySelector("#reportSummary");
@@ -96,7 +102,24 @@ function formatTrackedDuration(milliseconds) {
 }
 
 function sessionElapsedAt(now) {
-  return session.elapsedMs + (session.running ? now - session.startedAt : 0);
+  const elapsed = session.elapsedMs + (session.running ? now - session.startedAt : 0);
+  return session.mode === "posture" ? Math.min(elapsed, session.targetDurationMs) : elapsed;
+}
+
+function getSessionTargets() {
+  if (mode === "posture") {
+    const minutes = postureDurationInput.valueAsNumber;
+    return Number.isInteger(minutes) && minutes >= 1 && minutes <= 180
+      ? { durationMs: minutes * 60 * 1000 }
+      : null;
+  }
+
+  const reps = targetRepsInput.valueAsNumber;
+  const sets = targetSetsInput.valueAsNumber;
+  return Number.isInteger(reps) && reps >= 1 && reps <= 100 &&
+    Number.isInteger(sets) && sets >= 1 && sets <= 20
+    ? { reps, sets }
+    : null;
 }
 
 function closeSessionIssues(elapsedAt) {
@@ -128,18 +151,34 @@ function updateSessionIssues(issueNames, now) {
 function updateSessionControls() {
   const running = Boolean(session?.running);
   const hasSession = Boolean(session);
-  sessionStartButton.disabled = !stream || hasSession;
+  const targets = getSessionTargets();
+  const exerciseMode = mode === "exercise";
+  postureSessionSettings.hidden = exerciseMode;
+  exerciseSessionSettings.hidden = !exerciseMode;
+  sessionTimerLabel.textContent = exerciseMode ? "Elapsed time" : "Time remaining";
+  sessionStartButton.textContent = exerciseMode ? "Start workout" : "Start timer";
+  sessionStartButton.disabled = !stream || hasSession || calibrating || !targets;
   sessionPauseButton.hidden = !hasSession;
   sessionPauseButton.textContent = running ? "Pause" : "Resume";
   sessionFinishButton.hidden = !hasSession;
   sessionPauseButton.disabled = !stream;
-  completeSetButton.disabled = !running || !stream ||
-    squatTracking.reps <= (session?.repsAtLastSet ?? 0);
   setControls.hidden = mode !== "exercise" || !hasSession || session.mode !== "exercise";
-  setCount.textContent = String(session?.sets.length ?? 0);
-  sessionTimer.textContent = formatDuration(
-    hasSession ? sessionElapsedAt(performance.now()) : 0
-  );
+  const targetReps = session?.targetReps ?? targetRepsInput.valueAsNumber;
+  const targetSets = session?.targetSets ?? targetSetsInput.valueAsNumber;
+  [postureDurationInput, targetRepsInput, targetSetsInput].forEach((input) => {
+    input.disabled = hasSession;
+  });
+  const completedSets = session?.sets.length ?? 0;
+  const repsInSet = session ? session.reps % session.targetReps : 0;
+  setCount.textContent = `${completedSets} / ${targetSets}`;
+  repProgress.textContent = `${repsInSet} / ${targetReps}`;
+  const previewDuration = targets?.durationMs ?? 0;
+  const timeValue = hasSession
+    ? session.mode === "posture"
+      ? Math.max(0, session.targetDurationMs - sessionElapsedAt(performance.now()))
+      : sessionElapsedAt(performance.now())
+    : sessionReport.hidden && !exerciseMode ? previewDuration : 0;
+  sessionTimer.textContent = formatDuration(timeValue);
 
   const modeLocked = hasSession;
   modeButtons.forEach((button) => {
@@ -151,32 +190,41 @@ function updateSessionControls() {
   calibrateButton.disabled = !stream || modeLocked;
 
   if (!hasSession) {
-    sessionHint.textContent = stream
-      ? "Start a session to record posture or exercise analytics."
-      : "Start the camera, choose a mode, then begin your session.";
+    sessionHint.textContent = sessionReport.hidden
+      ? stream
+        ? exerciseMode
+          ? "Set a rep and set target; statistics appear automatically when the workout goal is reached."
+          : "Choose a duration; posture statistics appear automatically when the countdown ends."
+        : "Start the camera, set your target, then begin."
+      : "Session complete. Review your analytics below or start another session.";
   } else if (running) {
-    sessionHint.textContent = stream
-      ? "Tracking is active. Pause for a break or finish to view your analytics."
-      : "Camera stopped; session paused. Restart the camera to resume tracking.";
+    sessionHint.textContent = exerciseMode
+      ? `Tracking ${session.targetReps} reps per set for ${session.targetSets} sets.`
+      : "Posture countdown is running. Statistics will appear when it reaches zero.";
   } else {
     sessionHint.textContent = stream
-      ? "Session paused. Resume when you are ready, or finish to view analytics."
-      : "Session paused. Restart the camera to resume, or finish to view analytics.";
+      ? "Session paused. Resume when ready or finish early to view statistics."
+      : "Session paused. Restart the camera to resume or finish early to view statistics.";
   }
 }
 
 function startSession() {
-  if (!stream || session) return;
+  const targets = getSessionTargets();
+  if (!stream || session || calibrating || !targets) return;
 
   session = {
     mode,
     running: true,
     startedAt: performance.now(),
     elapsedMs: 0,
+    targetDurationMs: targets.durationMs ?? null,
+    targetReps: targets.reps ?? null,
+    targetSets: targets.sets ?? null,
+    reps: 0,
     activeIssues: {},
     issueIntervals: {},
-    repsAtLastSet: 0,
     sets: [],
+    completedGoal: false,
   };
   sessionReport.hidden = true;
   badSince = { neckSide: null, neckFront: null };
@@ -195,6 +243,11 @@ function startSession() {
 
 function pauseSession() {
   if (!session?.running) return;
+  if (session.mode === "posture" &&
+    sessionElapsedAt(performance.now()) >= session.targetDurationMs) {
+    finishSession();
+    return;
+  }
 
   const now = performance.now();
   const elapsedAt = sessionElapsedAt(now);
@@ -209,16 +262,19 @@ function resumeSession() {
   session.startedAt = performance.now();
   session.running = true;
   updateSessionControls();
+  finishSessionIfGoalReached();
 }
 
-function completeSet() {
+function recordSessionRep() {
   if (!session?.running || session.mode !== "exercise") return;
-  const reps = squatTracking.reps - session.repsAtLastSet;
-  if (reps <= 0) return;
 
-  session.sets.push({ reps });
-  session.repsAtLastSet = squatTracking.reps;
-  updateSessionControls();
+  session.reps += 1;
+  if (session.reps % session.targetReps === 0) {
+    session.sets.push({ reps: session.targetReps });
+    if (session.sets.length >= session.targetSets) {
+      session.completedGoal = true;
+    }
+  }
 }
 
 function mergeIntervals(intervals) {
@@ -257,7 +313,7 @@ function renderSessionReport(completedSession) {
 
   if (completedSession.mode === "exercise") {
     stats.push(
-      ["Completed reps", String(squatTracking.reps)],
+      ["Completed reps", String(completedSession.reps)],
       ["Completed sets", String(completedSession.sets.length)],
       [
         "Reps per set",
@@ -316,6 +372,13 @@ function finishSession() {
   renderSessionReport(session);
   session = null;
   updateSessionControls();
+}
+
+function finishSessionIfGoalReached() {
+  if (!session) return;
+  const postureTimerDone = session.mode === "posture" && session.running &&
+    sessionElapsedAt(performance.now()) >= session.targetDurationMs;
+  if (postureTimerDone || session.completedGoal) finishSession();
 }
 
 function angleBetweenPoints(a, b) {
@@ -483,6 +546,7 @@ function updateSquatResults(measurements) {
 
   if (squatTracking.descending && kneeAngle > 155) {
     squatTracking.reps += 1;
+    recordSessionRep();
     if (squatTracking.reachedDepth) {
       squatTracking.lastRepMessage = "Good rep — you reached a solid depth.";
     } else {
@@ -710,6 +774,7 @@ function detectFrame() {
         updateSessionIssues(issues, now);
         updateResultCards(partResults);
       }
+      finishSessionIfGoalReached();
     } else {
       updateSessionIssues([], performance.now());
       badSince = { neckSide: null, neckFront: null };
@@ -731,6 +796,7 @@ function calibrate() {
   calibrating = true;
   calibrateButton.textContent = "Calibrating...";
   calibrateButton.disabled = true;
+  updateSessionControls();
   const measurements = { neckSide: [], neckFront: [] };
 
   const collect = () => {
@@ -738,6 +804,7 @@ function calibrate() {
       calibrating = false;
       calibrateButton.textContent = "Calibrate";
       calibrateButton.disabled = false;
+      updateSessionControls();
       return;
     }
 
@@ -764,6 +831,7 @@ function calibrate() {
     calibrating = false;
     calibrateButton.textContent = "Calibrate";
     calibrateButton.disabled = false;
+    updateSessionControls();
     showToast("Calibration complete. Sit in a good posture when calibrating.");
   }, 3000);
 }
@@ -779,10 +847,12 @@ sessionPauseButton.addEventListener("click", () => {
   }
 });
 sessionFinishButton.addEventListener("click", finishSession);
-completeSetButton.addEventListener("click", completeSet);
 newSessionButton.addEventListener("click", () => {
   sessionReport.hidden = true;
   updateSessionControls();
+});
+[postureDurationInput, targetRepsInput, targetSetsInput].forEach((input) => {
+  input.addEventListener("input", updateSessionControls);
 });
 modeButtons.forEach((button) => {
   button.addEventListener("click", () => setMode(button.dataset.mode));
@@ -831,7 +901,15 @@ window.addEventListener("resize", () => {
 
 window.setInterval(() => {
   if (session?.running) {
-    sessionTimer.textContent = formatDuration(sessionElapsedAt(performance.now()));
+    finishSessionIfGoalReached();
+    if (session?.running) {
+      const currentTime = sessionElapsedAt(performance.now());
+      sessionTimer.textContent = formatDuration(
+        session.mode === "posture"
+          ? Math.max(0, session.targetDurationMs - currentTime)
+          : currentTime
+      );
+    }
   }
 }, 250);
 updateSessionControls();

@@ -44,21 +44,40 @@
       </section>
 
       <section class="session-panel" aria-label="Tracking session">
+        <div id="postureSessionSettings" class="session-settings">
+          <label>
+            Session duration
+            <span><input id="postureDurationInput" type="number" min="1" max="180" step="1" value="5" /> min</span>
+          </label>
+        </div>
+        <div id="exerciseSessionSettings" class="session-settings" hidden>
+          <label>
+            Reps per set
+            <input id="targetRepsInput" type="number" min="1" max="100" step="1" value="10" />
+          </label>
+          <label>
+            Sets
+            <input id="targetSetsInput" type="number" min="1" max="20" step="1" value="3" />
+          </label>
+        </div>
         <div class="session-summary">
           <div>
-            <p class="eyebrow">Current session</p>
+            <p id="sessionTimerLabel" class="eyebrow">Time remaining</p>
             <strong id="sessionTimer" class="session-timer">00:00</strong>
           </div>
           <div class="session-actions">
-            <button id="sessionStartButton" class="text-button" type="button" disabled>Start session</button>
+            <button id="sessionStartButton" class="text-button" type="button" disabled>Start timer</button>
             <button id="sessionPauseButton" class="text-button" type="button" hidden>Pause</button>
-            <button id="sessionFinishButton" class="text-button" type="button" hidden>Finish</button>
+            <button id="sessionFinishButton" class="text-button" type="button" hidden>Finish early</button>
           </div>
         </div>
         <p id="sessionHint" class="session-hint">Start the camera, choose a mode, then begin your session.</p>
         <div id="setControls" class="set-controls" hidden>
-          <span><strong id="setCount">0</strong> sets</span>
-          <button id="completeSetButton" class="text-button" type="button" disabled>Complete set</button>
+          <span>
+            <strong id="setCount">0 / 3</strong> sets completed
+            <span aria-hidden="true"> · </span>
+            <strong id="repProgress">0 / 10</strong> reps this set
+          </span>
         </div>
       </section>
 
