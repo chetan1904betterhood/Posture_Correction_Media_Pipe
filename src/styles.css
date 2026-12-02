@@ -162,6 +162,28 @@ canvas {
   background: rgba(3, 84, 63, 0.82);
 }
 
+.switch-camera-button {
+  position: absolute;
+  z-index: 5;
+  left: 12px;
+  bottom: 12px;
+  min-height: 38px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  padding: 8px 12px;
+  color: #fff;
+  background: rgba(16, 24, 40, 0.72);
+  backdrop-filter: blur(8px);
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.switch-camera-button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
 .controls,
 .alerts {
   margin-top: 16px;

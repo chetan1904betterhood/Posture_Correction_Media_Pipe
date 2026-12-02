@@ -25,6 +25,7 @@ Camera access is allowed on `localhost`. Camera access from a phone to a compute
 4. Select one or both neck checks.
 5. For best thresholds, sit in your good posture and tap **Calibrate**.
 6. Bad posture must remain above the threshold for 1 second before an alert appears.
+7. Use **Switch camera** while the camera is open to choose the front or back camera on a phone.
 
 ## Deploy on Netlify
 

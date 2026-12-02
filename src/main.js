@@ -8,6 +8,7 @@ const cameraButton = document.querySelector("#cameraButton");
 const calibrateButton = document.querySelector("#calibrateButton");
 const cameraPlaceholder = document.querySelector("#cameraPlaceholder");
 const statusBadge = document.querySelector("#statusBadge");
+const switchCameraButton = document.querySelector("#switchCameraButton");
 const results = document.querySelector("#results");
 const toast = document.querySelector("#toast");
 const checkboxes = [...document.querySelectorAll('input[name="check"]')];
@@ -25,6 +26,13 @@ let lastVideoTime = -1;
 let badSince = { neckSide: null, neckFront: null };
 let limits = { ...DEFAULT_LIMITS };
 let calibrating = false;
+let facingMode = "user";
+
+function updateCameraMirror() {
+  const mirror = facingMode === "user";
+  video.style.transform = mirror ? "scaleX(-1)" : "none";
+  canvas.style.transform = mirror ? "scaleX(-1)" : "none";
+}
 
 function showToast(message, duration = 4000) {
   toast.textContent = message;
@@ -158,7 +166,7 @@ async function startCamera() {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: {
-        facingMode: "user",
+        facingMode: { ideal: facingMode },
         width: { ideal: 1280 },
         height: { ideal: 720 },
       },
@@ -166,10 +174,12 @@ async function startCamera() {
 
     video.srcObject = stream;
     await video.play();
+    updateCameraMirror();
     cameraPlaceholder.classList.add("hidden");
     cameraButton.disabled = false;
     cameraButton.textContent = "Stop camera";
     calibrateButton.disabled = false;
+    switchCameraButton.hidden = false;
     statusBadge.textContent = "Camera live";
     statusBadge.classList.add("live");
 
@@ -192,9 +202,11 @@ function stopCamera() {
   cameraPlaceholder.classList.remove("hidden");
   cameraButton.textContent = "Start camera";
   calibrateButton.disabled = true;
+  switchCameraButton.hidden = true;
   statusBadge.textContent = "Camera off";
   statusBadge.classList.remove("live");
   context.clearRect(0, 0, canvas.width, canvas.height);
+  updateCameraMirror();
   results.innerHTML = '<p class="empty-result">Start the camera to see posture angles.</p>';
   badSince = { neckSide: null, neckFront: null };
 }
@@ -324,6 +336,37 @@ function calibrate() {
 
 cameraButton.addEventListener("click", startCamera);
 calibrateButton.addEventListener("click", calibrate);
+switchCameraButton.addEventListener("click", async () => {
+  if (!stream) return;
+  facingMode = facingMode === "user" ? "environment" : "user";
+  switchCameraButton.disabled = true;
+
+  stream.getTracks().forEach((track) => track.stop());
+  stream = null;
+
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: { ideal: facingMode },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      },
+    });
+
+    video.srcObject = stream;
+    await video.play();
+    updateCameraMirror();
+    lastVideoTime = -1;
+    showToast(facingMode === "environment" ? "Back camera selected" : "Front camera selected");
+  } catch (error) {
+    console.error(error);
+    facingMode = facingMode === "environment" ? "user" : "environment";
+    showToast("Could not switch camera.");
+  } finally {
+    switchCameraButton.disabled = false;
+  }
+});
 
 checkboxes.forEach((checkbox) => {
   checkbox.addEventListener("change", () => {
