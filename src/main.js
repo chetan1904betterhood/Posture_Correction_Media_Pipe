@@ -13,12 +13,12 @@ const toast = document.querySelector("#toast");
 const checkboxes = [...document.querySelectorAll('input[name="check"]')];
 
 const DEFAULT_LIMITS = {
-  neck: 25,
+  neck: 20,
   back: 15,
   shoulders: 6,
 };
 
-const BAD_SECONDS = 3;
+const BAD_SECONDS = 1;
 let poseLandmarker = null;
 let stream = null;
 let animationFrame = null;
