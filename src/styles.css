@@ -34,6 +34,10 @@ input:focus-visible {
   outline-offset: 3px;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 .app-shell {
   width: min(100%, 720px);
   min-height: 100vh;
@@ -78,9 +82,39 @@ h2 {
   letter-spacing: -0.015em;
 }
 
+.mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-bottom: 14px;
+  border: 1px solid #e5e8e4;
+  border-radius: 13px;
+  padding: 4px;
+  background: #eaede9;
+}
+
+.mode-button {
+  min-height: 38px;
+  border: 0;
+  border-radius: 9px;
+  color: #68716a;
+  background: transparent;
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 650;
+  transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.mode-button.active {
+  color: #27322b;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(32, 37, 34, 0.12);
+}
+
 .camera-button,
 .switch-camera-button,
-.text-button {
+.text-button,
+.exercise-card {
   border: 0;
   cursor: pointer;
   transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
@@ -266,7 +300,8 @@ canvas {
 }
 
 .controls,
-.alerts {
+.alerts,
+.exercise-panel {
   margin-top: 16px;
   border: 1px solid #e5e8e4;
   border-radius: 16px;
@@ -277,7 +312,8 @@ canvas {
   padding: 8px 16px 4px;
 }
 
-.alerts {
+.alerts,
+.exercise-panel {
   padding: 12px 16px 16px;
 }
 
@@ -300,6 +336,154 @@ canvas {
 .text-button:hover:not(:disabled) {
   color: #294a35;
   background: #e5eee6;
+}
+
+.exercise-panel .section-heading {
+  justify-content: flex-start;
+  margin-bottom: 8px;
+}
+
+.exercise-panel .eyebrow {
+  margin-bottom: 3px;
+}
+
+.exercise-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 76px;
+  border: 1px solid #dce8df;
+  border-radius: 12px;
+  padding: 11px 12px;
+  color: #202522;
+  background: #f7faf7;
+  text-align: left;
+}
+
+.exercise-card:hover {
+  background: #f0f5f0;
+}
+
+.exercise-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  place-items: center;
+  border-radius: 11px;
+  color: #3f694f;
+  background: #e5eee6;
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.exercise-description {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+}
+
+.exercise-description strong {
+  font-size: 0.87rem;
+  font-weight: 650;
+}
+
+.exercise-description small,
+.exercise-tip {
+  color: #777e79;
+  font-size: 0.76rem;
+}
+
+.exercise-tag {
+  border-radius: 999px;
+  padding: 5px 8px;
+  color: #39704b;
+  background: #e5eee6;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.exercise-tip {
+  margin: 11px 2px 0;
+  line-height: 1.5;
+}
+
+.rep-count {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  border-radius: 10px;
+  padding: 5px 9px;
+  color: #39704b;
+  background: #f0f5f0;
+}
+
+.rep-count strong {
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.rep-count span {
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.squat-feedback {
+  margin: 2px 0 12px;
+  color: #59635b;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.metric-card {
+  display: grid;
+  min-height: 64px;
+  align-content: center;
+  gap: 6px;
+  border: 1px solid #e8ebe8;
+  border-radius: 11px;
+  padding: 9px 10px;
+  background: #fbfcfb;
+}
+
+.metric-card span {
+  color: #777e79;
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+.metric-card strong {
+  overflow: hidden;
+  color: #303832;
+  font-size: 0.85rem;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metric-card.good {
+  border-color: #dce8df;
+  background: #f7faf7;
+}
+
+.metric-card.good strong {
+  color: #39704b;
+}
+
+.metric-card.needs-work {
+  border-color: #eee3d2;
+  background: #fcfaf6;
+}
+
+.metric-card.needs-work strong {
+  color: #9a6a22;
 }
 
 .check-row {

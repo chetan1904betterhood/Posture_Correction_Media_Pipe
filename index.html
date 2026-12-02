@@ -11,11 +11,16 @@
     <main class="app-shell">
       <header class="topbar">
         <div>
-          <p class="eyebrow">Live posture</p>
+          <p class="eyebrow">Movement & posture</p>
           <h1>Posture Check</h1>
         </div>
         <button id="cameraButton" class="camera-button" type="button">Start camera</button>
       </header>
+
+      <nav class="mode-switch" aria-label="Tracking mode">
+        <button class="mode-button active" type="button" data-mode="posture" aria-pressed="true">Posture</button>
+        <button class="mode-button" type="button" data-mode="exercise" aria-pressed="false">Exercises</button>
+      </nav>
 
       <section class="camera-card" aria-label="Camera preview">
         <video id="camera" playsinline muted></video>
@@ -38,7 +43,7 @@
         </button>
       </section>
 
-      <section class="controls" aria-label="Posture checks">
+      <section id="postureControls" class="controls" aria-label="Posture checks">
         <div class="section-heading">
           <h2>Checks</h2>
           <button id="calibrateButton" class="text-button" type="button" disabled>Calibrate</button>
@@ -60,12 +65,52 @@
         </label>
       </section>
 
-      <section class="alerts" aria-live="polite">
+      <section id="exercisePanel" class="exercise-panel" aria-label="Exercise selection" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Choose an exercise</p>
+            <h2>Form check</h2>
+          </div>
+        </div>
+        <button class="exercise-card selected" type="button" aria-pressed="true">
+          <span class="exercise-icon" aria-hidden="true">↘</span>
+          <span class="exercise-description">
+            <strong>Bodyweight squat</strong>
+            <small>Side view · depth, knee bend &amp; torso</small>
+          </span>
+          <span class="exercise-tag">Ready</span>
+        </button>
+        <p class="exercise-tip">Set your camera at hip height and stand fully side-on, head to feet in frame.</p>
+      </section>
+
+      <section id="postureResults" class="alerts" aria-live="polite">
         <div class="section-heading">
           <h2>Live results</h2>
         </div>
         <div id="results">
           <p class="empty-result">Start the camera to see posture angles.</p>
+        </div>
+      </section>
+
+      <section id="exerciseResults" class="alerts exercise-results" aria-live="polite" hidden>
+        <div class="section-heading">
+          <h2>Squat form</h2>
+          <div class="rep-count"><strong id="repCount">0</strong><span>reps</span></div>
+        </div>
+        <p id="squatFeedback" class="squat-feedback">Start the camera and stand side-on to begin.</p>
+        <div class="metric-grid">
+          <article class="metric-card">
+            <span>Knee bend</span>
+            <strong id="kneeMetric">—</strong>
+          </article>
+          <article id="depthMetricCard" class="metric-card">
+            <span>Depth</span>
+            <strong id="depthMetric">Waiting</strong>
+          </article>
+          <article id="torsoMetricCard" class="metric-card">
+            <span>Torso lean</span>
+            <strong id="torsoMetric">—</strong>
+          </article>
         </div>
       </section>
     </main>

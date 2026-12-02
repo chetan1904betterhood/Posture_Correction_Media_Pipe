@@ -27,6 +27,13 @@ Camera access is allowed on `localhost`. Camera access from a phone to a compute
 6. Bad posture must remain above the threshold for 1 second before an alert appears.
 7. Use **Switch camera** while the camera is open to choose the front or back camera on a phone.
 
+## Check a squat
+
+1. Select **Exercises** and choose **Bodyweight squat**.
+2. Position the camera at hip height, side-on, with your full body in frame.
+3. Start the camera and stand tall; the app tracks knee bend, squat depth, torso lean, and completed reps.
+4. Use the on-screen feedback as a form guide. Camera-based estimates are approximate and are not a substitute for professional coaching.
+
 ## Deploy on Netlify
 
 1. Push this project to GitHub.

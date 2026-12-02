@@ -13,6 +13,18 @@ const switchCameraButton = document.querySelector("#switchCameraButton");
 const results = document.querySelector("#results");
 const toast = document.querySelector("#toast");
 const checkboxes = [...document.querySelectorAll('input[name="check"]')];
+const modeButtons = [...document.querySelectorAll(".mode-button")];
+const postureControls = document.querySelector("#postureControls");
+const postureResults = document.querySelector("#postureResults");
+const exercisePanel = document.querySelector("#exercisePanel");
+const exerciseResults = document.querySelector("#exerciseResults");
+const repCount = document.querySelector("#repCount");
+const squatFeedback = document.querySelector("#squatFeedback");
+const kneeMetric = document.querySelector("#kneeMetric");
+const depthMetric = document.querySelector("#depthMetric");
+const depthMetricCard = document.querySelector("#depthMetricCard");
+const torsoMetric = document.querySelector("#torsoMetric");
+const torsoMetricCard = document.querySelector("#torsoMetricCard");
 
 const DEFAULT_LIMITS = {
   neckSide: 20,
@@ -28,6 +40,8 @@ let badSince = { neckSide: null, neckFront: null };
 let limits = { ...DEFAULT_LIMITS };
 let calibrating = false;
 let facingMode = "user";
+let mode = "posture";
+let squatTracking = { descending: false, reachedDepth: false, reps: 0, lastRepMessage: "" };
 
 function updateCameraMirror() {
   const mirror = facingMode === "user";
@@ -60,6 +74,43 @@ function angleFromHorizontal(a, b) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   return Math.abs(Math.atan2(dy, dx) * 180 / Math.PI);
+}
+
+function jointAngle(a, vertex, c) {
+  const first = { x: a.x - vertex.x, y: a.y - vertex.y };
+  const second = { x: c.x - vertex.x, y: c.y - vertex.y };
+  const dot = first.x * second.x + first.y * second.y;
+  const lengths = Math.hypot(first.x, first.y) * Math.hypot(second.x, second.y);
+  if (!lengths) return null;
+  const cosine = Math.max(-1, Math.min(1, dot / lengths));
+  return Math.acos(cosine) * 180 / Math.PI;
+}
+
+function chooseSquatSide(points) {
+  const left = { shoulder: points[11], hip: points[23], knee: points[25], ankle: points[27] };
+  const right = { shoulder: points[12], hip: points[24], knee: points[26], ankle: points[28] };
+  const visibility = (point) => point.visibility ?? 1;
+  const sideScore = (side) => Object.values(side).reduce((sum, point) => sum + visibility(point), 0);
+  return sideScore(left) >= sideScore(right) ? left : right;
+}
+
+function getSquatMeasurements(points) {
+  const side = chooseSquatSide(points);
+  if (!Object.values(side).every((point) => visiblePoint(point))) return null;
+
+  const toPixels = ({ x, y }) => ({ x: x * video.videoWidth, y: y * video.videoHeight });
+  const shoulder = toPixels(side.shoulder);
+  const hip = toPixels(side.hip);
+  const knee = toPixels(side.knee);
+  const ankle = toPixels(side.ankle);
+  const kneeAngle = jointAngle(hip, knee, ankle);
+  if (kneeAngle == null) return null;
+
+  return {
+    kneeAngle,
+    torsoLean: angleFromVertical(shoulder, hip),
+    deepEnough: side.hip.y >= side.knee.y - 0.035,
+  };
 }
 
 function visiblePoint(point, threshold = 0.5) {
@@ -121,6 +172,86 @@ function updateResultCards(partResults) {
         <b>${data.angle.toFixed(0)}°</b>
       </article>`;
   }).join("");
+}
+
+function setMode(nextMode) {
+  mode = nextMode;
+  for (const button of modeButtons) {
+    const active = button.dataset.mode === mode;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+
+  const exerciseMode = mode === "exercise";
+  postureControls.hidden = exerciseMode;
+  postureResults.hidden = exerciseMode;
+  exercisePanel.hidden = !exerciseMode;
+  exerciseResults.hidden = !exerciseMode;
+  postureWarning.hidden = true;
+  badSince = { neckSide: null, neckFront: null };
+}
+
+function updateSquatResults(measurements) {
+  if (!measurements) {
+    squatTracking.descending = false;
+    squatTracking.reachedDepth = false;
+    squatFeedback.textContent = "Pose not clear. Stand side-on with your full body in frame.";
+    kneeMetric.textContent = "—";
+    depthMetric.textContent = "Not visible";
+    torsoMetric.textContent = "—";
+    depthMetricCard.classList.remove("good", "needs-work");
+    torsoMetricCard.classList.remove("good", "needs-work");
+    return;
+  }
+
+  const { kneeAngle, torsoLean, deepEnough } = measurements;
+  kneeMetric.textContent = `${Math.round(180 - kneeAngle)}°`;
+  torsoMetric.textContent = `${Math.round(torsoLean)}°`;
+  depthMetricCard.classList.toggle("good", deepEnough && kneeAngle < 120);
+  depthMetricCard.classList.toggle("needs-work", !deepEnough && kneeAngle < 120);
+  torsoMetricCard.classList.toggle("needs-work", torsoLean > 55 && kneeAngle < 155);
+  torsoMetricCard.classList.toggle("good", !(torsoLean > 55 && kneeAngle < 155));
+
+  let feedback;
+  if (kneeAngle < 150 && !squatTracking.descending) {
+    squatTracking.descending = true;
+    squatTracking.reachedDepth = false;
+    squatTracking.lastRepMessage = "";
+  }
+  if (squatTracking.descending && deepEnough && kneeAngle < 120) {
+    squatTracking.reachedDepth = true;
+  }
+
+  if (squatTracking.descending && kneeAngle > 155) {
+    squatTracking.reps += 1;
+    if (squatTracking.reachedDepth) {
+      squatTracking.lastRepMessage = "Good rep — you reached a solid depth.";
+    } else {
+      squatTracking.lastRepMessage = "Rep complete. Try to reach thigh-parallel depth next time.";
+    }
+    squatTracking.descending = false;
+    squatTracking.reachedDepth = false;
+  }
+
+  if (squatTracking.descending && torsoLean > 55) {
+    feedback = "Your torso is leaning forward a lot — try lifting your chest.";
+  } else if (squatTracking.descending && kneeAngle < 120 && !deepEnough) {
+    feedback = "Go a little deeper, aiming to bring your hip down to knee height.";
+  } else if (squatTracking.descending && kneeAngle < 120 && deepEnough) {
+    feedback = "Good depth — press through your feet to stand.";
+  } else if (squatTracking.descending) {
+    feedback = "Lower with control and keep your feet planted.";
+  } else if (squatTracking.lastRepMessage) {
+    feedback = squatTracking.lastRepMessage;
+  } else {
+    feedback = "Stand tall to begin your squat.";
+  }
+
+  repCount.textContent = String(squatTracking.reps);
+  depthMetric.textContent = squatTracking.descending
+    ? (kneeAngle < 120 ? (deepEnough ? "Good" : "Shallow") : "In progress")
+    : "Standing";
+  squatFeedback.textContent = feedback;
 }
 
 async function createPoseLandmarker() {
@@ -213,6 +344,14 @@ function stopCamera() {
   updateCameraMirror();
   results.innerHTML = '<p class="empty-result">Start the camera to see posture angles.</p>';
   badSince = { neckSide: null, neckFront: null };
+  squatTracking = { descending: false, reachedDepth: false, reps: 0, lastRepMessage: "" };
+  repCount.textContent = "0";
+  squatFeedback.textContent = "Start the camera and stand side-on to begin.";
+  kneeMetric.textContent = "—";
+  depthMetric.textContent = "Waiting";
+  torsoMetric.textContent = "—";
+  depthMetricCard.classList.remove("good", "needs-work");
+  torsoMetricCard.classList.remove("good", "needs-work");
 }
 
 function resizeCanvas() {
@@ -269,30 +408,38 @@ function detectFrame() {
       const points = resultsByPose.landmarks[0];
       drawSkeleton(points);
 
-      const partResults = {};
-      const now = performance.now();
-      for (const name of selectedChecks()) {
-        const result = CHECKS[name](points);
-        if (!result) {
-          badSince[name] = null;
-          partResults[name] = null;
-          continue;
-        }
+      if (mode === "exercise") {
+        updateSquatResults(getSquatMeasurements(points));
+      } else {
+        const partResults = {};
+        const now = performance.now();
+        for (const name of selectedChecks()) {
+          const result = CHECKS[name](points);
+          if (!result) {
+            badSince[name] = null;
+            partResults[name] = null;
+            continue;
+          }
 
-        if (result.bad) {
-          badSince[name] ??= now;
-        } else {
-          badSince[name] = null;
-        }
+          if (result.bad) {
+            badSince[name] ??= now;
+          } else {
+            badSince[name] = null;
+          }
 
-        const alert = Boolean(badSince[name] && now - badSince[name] > BAD_SECONDS * 1000);
-        partResults[name] = { ...result, alert };
+          const alert = Boolean(badSince[name] && now - badSince[name] > BAD_SECONDS * 1000);
+          partResults[name] = { ...result, alert };
+        }
+        updateResultCards(partResults);
       }
-      updateResultCards(partResults);
     } else {
       badSince = { neckSide: null, neckFront: null };
       postureWarning.hidden = true;
-      results.innerHTML = '<p class="empty-result">No pose detected. Move into camera view.</p>';
+      if (mode === "exercise") {
+        updateSquatResults(null);
+      } else {
+        results.innerHTML = '<p class="empty-result">No pose detected. Move into camera view.</p>';
+      }
     }
   }
 
@@ -344,6 +491,9 @@ function calibrate() {
 
 cameraButton.addEventListener("click", startCamera);
 calibrateButton.addEventListener("click", calibrate);
+modeButtons.forEach((button) => {
+  button.addEventListener("click", () => setMode(button.dataset.mode));
+});
 switchCameraButton.addEventListener("click", async () => {
   if (!stream) return;
   facingMode = facingMode === "user" ? "environment" : "user";
