@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#101828" />
+    <meta name="description" content="Phone-friendly posture tracking with MediaPipe Pose" />
+    <title>Posture Check</title>
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Live posture</p>
+          <h1>Posture Check</h1>
+        </div>
+        <button id="cameraButton" class="camera-button" type="button">Start camera</button>
+      </header>
+
+      <section class="camera-card" aria-label="Camera preview">
+        <video id="camera" playsinline muted></video>
+        <canvas id="overlay"></canvas>
+        <div id="cameraPlaceholder" class="camera-placeholder">
+          <div class="phone-icon" aria-hidden="true"></div>
+          <p>Tap “Start camera” to begin</p>
+        </div>
+        <div id="statusBadge" class="status-badge">Camera off</div>
+      </section>
+
+      <section class="controls" aria-label="Posture checks">
+        <div class="section-heading">
+          <h2>Checks</h2>
+          <button id="calibrateButton" class="text-button" type="button" disabled>Calibrate</button>
+        </div>
+
+        <label class="check-row">
+          <span>
+            <strong>Neck</strong>
+            <small>Side view · forward head</small>
+          </span>
+          <input type="checkbox" name="check" value="neck" checked />
+        </label>
+        <label class="check-row">
+          <span>
+            <strong>Back</strong>
+            <small>Side view · slouch or lean</small>
+          </span>
+          <input type="checkbox" name="check" value="back" checked />
+        </label>
+        <label class="check-row">
+          <span>
+            <strong>Shoulders</strong>
+            <small>Front view · uneven tilt</small>
+          </span>
+          <input type="checkbox" name="check" value="shoulders" checked />
+        </label>
+      </section>
+
+      <section class="alerts" aria-live="polite">
+        <div class="section-heading">
+          <h2>Live results</h2>
+        </div>
+        <div id="results">
+          <p class="empty-result">Start the camera to see posture angles.</p>
+        </div>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" role="alert"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

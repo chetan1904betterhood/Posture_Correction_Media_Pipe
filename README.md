@@ -1,0 +1,42 @@
+# Posture Check
+
+A phone-friendly posture tracking web app using MediaPipe Pose and the browser camera.
+
+## Run locally on Windows
+
+1. Install Node.js 20 or newer.
+2. Open this folder in VS Code.
+3. Open the terminal and run:
+
+   ```powershell
+   npm install
+   npm run dev
+   ```
+
+4. Open `http://localhost:5173` in Chrome or Edge.
+
+Camera access is allowed on `localhost`. Camera access from a phone to a computer is best done with HTTPS after deployment.
+
+## Use on a phone
+
+1. Sit side-on to the camera for neck and back checks.
+2. Face the camera for shoulder tilt.
+3. Tap **Start camera** and allow camera permission.
+4. Select the checks you want.
+5. For best thresholds, sit in your good posture and tap **Calibrate**.
+6. Bad posture must remain above the threshold for 3 seconds before an alert appears.
+
+## Deploy on Netlify
+
+1. Push this project to GitHub.
+2. Sign in at <https://app.netlify.com>.
+3. Choose **Add new project** → **Import an existing project** → GitHub.
+4. Select this repository.
+5. Set:
+   - Build command: `npm run build`
+   - Publish directory: `dist`
+6. Deploy the site.
+7. Open the generated HTTPS address on your phone.
+8. Allow camera access when prompted.
+
+Netlify provides HTTPS, which is required for browser camera access on a phone.
