@@ -27,8 +27,8 @@ const torsoMetric = document.querySelector("#torsoMetric");
 const torsoMetricCard = document.querySelector("#torsoMetricCard");
 
 const DEFAULT_LIMITS = {
-  neckSide: 20,
-  neckFront: 10,
+  neckSide: 15,
+  neckFront: 7,
 };
 
 const BAD_SECONDS = 1;
