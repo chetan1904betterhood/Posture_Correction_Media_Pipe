@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#101828" />
+    <meta name="theme-color" content="#f5f6f4" />
     <meta name="description" content="Phone-friendly posture tracking with MediaPipe Pose" />
     <title>Posture Check</title>
   </head>
@@ -23,6 +23,14 @@
         <div id="cameraPlaceholder" class="camera-placeholder">
           <div class="phone-icon" aria-hidden="true"></div>
           <p>Tap “Start camera” to begin</p>
+        </div>
+        <div id="postureWarning" class="posture-warning" role="status" aria-live="assertive" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M12 3.5 22 21H2L12 3.5Z"></path>
+            <path d="M12 9v5"></path>
+            <circle cx="12" cy="17.5" r=".7"></circle>
+          </svg>
+          <span>Poor posture detected</span>
         </div>
         <div id="statusBadge" class="status-badge">Camera off</div>
         <button id="switchCameraButton" class="switch-camera-button" type="button" hidden>

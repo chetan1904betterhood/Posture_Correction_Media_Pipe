@@ -7,6 +7,7 @@ const context = canvas.getContext("2d");
 const cameraButton = document.querySelector("#cameraButton");
 const calibrateButton = document.querySelector("#calibrateButton");
 const cameraPlaceholder = document.querySelector("#cameraPlaceholder");
+const postureWarning = document.querySelector("#postureWarning");
 const statusBadge = document.querySelector("#statusBadge");
 const switchCameraButton = document.querySelector("#switchCameraButton");
 const results = document.querySelector("#results");
@@ -15,7 +16,7 @@ const checkboxes = [...document.querySelectorAll('input[name="check"]')];
 
 const DEFAULT_LIMITS = {
   neckSide: 20,
-  neckFront: 6,
+  neckFront: 10,
 };
 
 const BAD_SECONDS = 1;
@@ -97,6 +98,8 @@ const CHECKS = {
 };
 
 function updateResultCards(partResults) {
+  postureWarning.hidden = !Object.values(partResults).some((data) => data?.alert);
+
   if (!Object.keys(partResults).length) {
     results.innerHTML = '<p class="empty-result">Select at least one check.</p>';
     return;
@@ -205,6 +208,7 @@ function stopCamera() {
   switchCameraButton.hidden = true;
   statusBadge.textContent = "Camera off";
   statusBadge.classList.remove("live");
+  postureWarning.hidden = true;
   context.clearRect(0, 0, canvas.width, canvas.height);
   updateCameraMirror();
   results.innerHTML = '<p class="empty-result">Start the camera to see posture angles.</p>';
@@ -285,6 +289,10 @@ function detectFrame() {
         partResults[name] = { ...result, alert };
       }
       updateResultCards(partResults);
+    } else {
+      badSince = { neckSide: null, neckFront: null };
+      postureWarning.hidden = true;
+      results.innerHTML = '<p class="empty-result">No pose detected. Move into camera view.</p>';
     }
   }
 
