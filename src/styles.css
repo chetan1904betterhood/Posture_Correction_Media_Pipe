@@ -1,6 +1,6 @@
 :root {
   font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #17212f;
+  color: #3272cc;
   background: #eef2f7;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -69,8 +69,8 @@ h2 {
   border: 0;
   border-radius: 999px;
   padding: 10px 16px;
-  color: white;
-  background: #3155d8;
+  color: rgb(50, 193, 7);
+  background: #15ee56;
   font-weight: 800;
   box-shadow: 0 8px 18px rgba(49, 85, 216, 0.22);
   cursor: pointer;
