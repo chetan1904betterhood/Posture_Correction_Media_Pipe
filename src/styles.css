@@ -320,6 +320,10 @@ canvas {
   margin-bottom: 12px;
 }
 
+.duration-settings {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .session-settings label {
   display: grid;
   gap: 6px;
@@ -338,16 +342,6 @@ canvas {
   background: #fbfcfb;
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
-}
-
-.session-settings label span {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.session-settings label span input {
-  max-width: 100px;
 }
 
 .session-summary,

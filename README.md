@@ -26,7 +26,7 @@ Camera access is allowed on `localhost`. Camera access from a phone to a compute
 5. For best thresholds, sit in your good posture and tap **Calibrate**.
 6. Bad posture must remain above the threshold for 1 second before an alert appears.
 7. Use **Switch camera** while the camera is open to choose the front or back camera on a phone.
-8. Enter a session duration in minutes and tap **Start timer**. The countdown automatically opens the report when it ends; you can pause it or finish early. The report summarizes time with errors and duration per incorrect posture, including the longest continuous interval.
+8. Enter the session duration in hours, minutes, and seconds, then tap **Start timer**. The countdown automatically opens the report when it ends; you can pause it or finish early. The report summarizes time with errors and duration per incorrect posture, including the longest continuous interval.
 
 ## Check a squat
 

@@ -33,7 +33,9 @@ const sessionFinishButton = document.querySelector("#sessionFinishButton");
 const sessionTimerLabel = document.querySelector("#sessionTimerLabel");
 const postureSessionSettings = document.querySelector("#postureSessionSettings");
 const exerciseSessionSettings = document.querySelector("#exerciseSessionSettings");
-const postureDurationInput = document.querySelector("#postureDurationInput");
+const postureHoursInput = document.querySelector("#postureHoursInput");
+const postureMinutesInput = document.querySelector("#postureMinutesInput");
+const postureSecondsInput = document.querySelector("#postureSecondsInput");
 const targetRepsInput = document.querySelector("#targetRepsInput");
 const targetSetsInput = document.querySelector("#targetSetsInput");
 const setControls = document.querySelector("#setControls");
@@ -47,7 +49,7 @@ const newSessionButton = document.querySelector("#newSessionButton");
 
 const DEFAULT_LIMITS = {
   neckSide: 15,
-  neckFront: 7,
+  neckFront: 6,
 };
 
 const BAD_SECONDS = 1;
@@ -91,8 +93,8 @@ function formatDuration(milliseconds) {
   const totalSeconds = Math.floor(Math.max(0, milliseconds) / 1000);
   const seconds = String(totalSeconds % 60).padStart(2, "0");
   const minutes = String(Math.floor(totalSeconds / 60) % 60).padStart(2, "0");
-  const hours = Math.floor(totalSeconds / 3600);
-  return hours ? `${hours}:${minutes}:${seconds}` : `${minutes}:${seconds}`;
+  const hours = String(Math.floor(totalSeconds / 3600)).padStart(2, "0");
+  return `${hours}:${minutes}:${seconds}`;
 }
 
 function formatTrackedDuration(milliseconds) {
@@ -108,10 +110,14 @@ function sessionElapsedAt(now) {
 
 function getSessionTargets() {
   if (mode === "posture") {
-    const minutes = postureDurationInput.valueAsNumber;
-    return Number.isInteger(minutes) && minutes >= 1 && minutes <= 180
-      ? { durationMs: minutes * 60 * 1000 }
-      : null;
+    const hours = postureHoursInput.valueAsNumber;
+    const minutes = postureMinutesInput.valueAsNumber;
+    const seconds = postureSecondsInput.valueAsNumber;
+    const validParts = Number.isInteger(hours) && hours >= 0 && hours <= 99 &&
+      Number.isInteger(minutes) && minutes >= 0 && minutes <= 59 &&
+      Number.isInteger(seconds) && seconds >= 0 && seconds <= 59;
+    const durationMs = (hours * 3600 + minutes * 60 + seconds) * 1000;
+    return validParts && durationMs > 0 ? { durationMs } : null;
   }
 
   const reps = targetRepsInput.valueAsNumber;
@@ -165,9 +171,10 @@ function updateSessionControls() {
   setControls.hidden = mode !== "exercise" || !hasSession || session.mode !== "exercise";
   const targetReps = session?.targetReps ?? targetRepsInput.valueAsNumber;
   const targetSets = session?.targetSets ?? targetSetsInput.valueAsNumber;
-  [postureDurationInput, targetRepsInput, targetSetsInput].forEach((input) => {
-    input.disabled = hasSession;
-  });
+  [postureHoursInput, postureMinutesInput, postureSecondsInput, targetRepsInput, targetSetsInput]
+    .forEach((input) => {
+      input.disabled = hasSession;
+    });
   const completedSets = session?.sets.length ?? 0;
   const repsInSet = session ? session.reps % session.targetReps : 0;
   setCount.textContent = `${completedSets} / ${targetSets}`;
@@ -851,9 +858,10 @@ newSessionButton.addEventListener("click", () => {
   sessionReport.hidden = true;
   updateSessionControls();
 });
-[postureDurationInput, targetRepsInput, targetSetsInput].forEach((input) => {
-  input.addEventListener("input", updateSessionControls);
-});
+[postureHoursInput, postureMinutesInput, postureSecondsInput, targetRepsInput, targetSetsInput]
+  .forEach((input) => {
+    input.addEventListener("input", updateSessionControls);
+  });
 modeButtons.forEach((button) => {
   button.addEventListener("click", () => setMode(button.dataset.mode));
 });

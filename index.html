@@ -44,10 +44,18 @@
       </section>
 
       <section class="session-panel" aria-label="Tracking session">
-        <div id="postureSessionSettings" class="session-settings">
+        <div id="postureSessionSettings" class="session-settings duration-settings">
           <label>
-            Session duration
-            <span><input id="postureDurationInput" type="number" min="1" max="180" step="1" value="5" /> min</span>
+            Hours
+            <input id="postureHoursInput" type="number" min="0" max="99" step="1" value="0" />
+          </label>
+          <label>
+            Minutes
+            <input id="postureMinutesInput" type="number" min="0" max="59" step="1" value="5" />
+          </label>
+          <label>
+            Seconds
+            <input id="postureSecondsInput" type="number" min="0" max="59" step="1" value="0" />
           </label>
         </div>
         <div id="exerciseSessionSettings" class="session-settings" hidden>
@@ -63,7 +71,7 @@
         <div class="session-summary">
           <div>
             <p id="sessionTimerLabel" class="eyebrow">Time remaining</p>
-            <strong id="sessionTimer" class="session-timer">00:00</strong>
+            <strong id="sessionTimer" class="session-timer">00:05:00</strong>
           </div>
           <div class="session-actions">
             <button id="sessionStartButton" class="text-button" type="button" disabled>Start timer</button>
