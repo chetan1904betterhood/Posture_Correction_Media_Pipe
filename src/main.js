@@ -13,9 +13,8 @@ const toast = document.querySelector("#toast");
 const checkboxes = [...document.querySelectorAll('input[name="check"]')];
 
 const DEFAULT_LIMITS = {
-  neck: 20,
-  back: 15,
-  shoulders: 6,
+  neckSide: 20,
+  neckFront: 6,
 };
 
 const BAD_SECONDS = 1;
@@ -23,7 +22,7 @@ let poseLandmarker = null;
 let stream = null;
 let animationFrame = null;
 let lastVideoTime = -1;
-let badSince = { neck: null, back: null, shoulders: null };
+let badSince = { neckSide: null, neckFront: null };
 let limits = { ...DEFAULT_LIMITS };
 let calibrating = false;
 
@@ -64,33 +63,29 @@ function chooseSide(points) {
     : { ear: points[8], shoulder: points[12], hip: points[24] };
 }
 
-function checkNeck(points) {
+function checkNeckSide(points) {
   const side = chooseSide(points);
-  if (!visiblePoint(side.ear) || !visiblePoint(side.shoulder)) return null;
-  const angle = angleFromVertical(side.shoulder, side.ear);
-  return { angle, bad: angle > limits.neck, label: `Neck ${angle.toFixed(0)}°` };
+  if (!visiblePoint(side.ear) || !visiblePoint(side.shoulder) || !visiblePoint(side.hip)) return null;
+
+  const headAngle = angleFromVertical(side.shoulder, side.ear);
+  const torsoAngle = angleFromVertical(side.hip, side.shoulder);
+  const angle = Math.abs(headAngle - torsoAngle);
+  return { angle, bad: angle > limits.neckSide, label: `Neck Side ${angle.toFixed(0)}°` };
 }
 
-function checkBack(points) {
-  const side = chooseSide(points);
-  if (!visiblePoint(side.shoulder) || !visiblePoint(side.hip)) return null;
-  const angle = angleFromVertical(side.hip, side.shoulder);
-  return { angle, bad: angle > limits.back, label: `Back ${angle.toFixed(0)}°` };
-}
+function checkNeckFront(points) {
+  const leftEar = points[7];
+  const rightEar = points[8];
+  if (!visiblePoint(leftEar) || !visiblePoint(rightEar)) return null;
 
-function checkShoulders(points) {
-  const left = points[11];
-  const right = points[12];
-  if (!visiblePoint(left) || !visiblePoint(right)) return null;
-  let angle = angleFromHorizontal(left, right);
+  let angle = angleFromHorizontal(leftEar, rightEar);
   angle = Math.min(angle, 180 - angle);
-  return { angle, bad: angle > limits.shoulders, label: `Shoulder tilt ${angle.toFixed(0)}°` };
+  return { angle, bad: angle > limits.neckFront, label: `Neck Front ${angle.toFixed(0)}°` };
 }
 
 const CHECKS = {
-  neck: checkNeck,
-  back: checkBack,
-  shoulders: checkShoulders,
+  neckSide: checkNeckSide,
+  neckFront: checkNeckFront,
 };
 
 function updateResultCards(partResults) {
@@ -201,7 +196,7 @@ function stopCamera() {
   statusBadge.classList.remove("live");
   context.clearRect(0, 0, canvas.width, canvas.height);
   results.innerHTML = '<p class="empty-result">Start the camera to see posture angles.</p>';
-  badSince = { neck: null, back: null, shoulders: null };
+  badSince = { neckSide: null, neckFront: null };
 }
 
 function resizeCanvas() {
@@ -290,7 +285,7 @@ function calibrate() {
   calibrating = true;
   calibrateButton.textContent = "Calibrating...";
   calibrateButton.disabled = true;
-  const measurements = { neck: [], back: [], shoulders: [] };
+  const measurements = { neckSide: [], neckFront: [] };
 
   const collect = () => {
     if (!stream) {

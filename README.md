@@ -19,12 +19,12 @@ Camera access is allowed on `localhost`. Camera access from a phone to a compute
 
 ## Use on a phone
 
-1. Sit side-on to the camera for neck and back checks.
-2. Face the camera for shoulder tilt.
+1. Sit side-on to the camera for the **Neck — Side** forward-head check.
+2. Face the camera for the **Neck — Front** head-tilt check.
 3. Tap **Start camera** and allow camera permission.
-4. Select the checks you want.
+4. Select one or both neck checks.
 5. For best thresholds, sit in your good posture and tap **Calibrate**.
-6. Bad posture must remain above the threshold for 3 seconds before an alert appears.
+6. Bad posture must remain above the threshold for 1 second before an alert appears.
 
 ## Deploy on Netlify
 
