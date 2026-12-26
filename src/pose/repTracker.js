@@ -1,9 +1,10 @@
 import { Smoother, Steady, ViewCheck, clamp } from "./geometry.js";
-import { partsVisible, sideOf } from "./exercises.js";
+import { better, partsVisible, reached, sideOf } from "./exercises.js";
 
 const START = 0.3;       // a rep starts once 30% of the movement is done
 const END = 0.15;        // and ends once you're back within 15% of the start
 const MIN_PEAK = 0.45;   // less than this is a fidget, not a rep
+const NEAR_TOP = 0.7;    // only here does an angle count towards a full rep
 const MIN_REP_MS = 500;
 const LOST_MS = 600;     // a few hidden frames don't cancel a rep
 const READY_MS = 3000;   // hidden for longer than this between reps: go back to the start position first
@@ -67,9 +68,12 @@ export class RepTracker {
     const metrics = Object.fromEntries(
       Object.entries(raw.metrics).map(([name, value]) => [name, this.smooth(name, value, now)]));
 
-    if (progress < END) this.ready = true;
+    if (progress < END) {
+      this.ready = true;
+      if (!this.rep) this.restedAt = now;
+    }
     if (this.ready && !this.rep && progress > START) {
-      this.rep = { startedAt: now, peak: 0, full: false, issues: new Set() };
+      this.rep = { startedAt: now, movedAt: this.restedAt ?? now, peak: 0, full: false, issues: new Set(), path: [], best: null, sides: {} };
       this.message = "";
     }
 
@@ -78,8 +82,7 @@ export class RepTracker {
 
     let finished = null;
     if (this.rep) {
-      this.rep.peak = Math.max(this.rep.peak, progress);
-      this.rep.full ||= raw.full && progress > 0.7;
+      this.recordFrame(raw, progress, now);
       issues.forEach((name) => this.rep.issues.add(name));
       if (progress < END) finished = this.finishRep(now);
     }
@@ -92,8 +95,24 @@ export class RepTracker {
     return this.last;
   }
 
+  /** Remembers the furthest point of the rep, for each side, and how it moved over time. */
+  recordFrame({ reach, sides = {} }, progress, now) {
+    const { rep, exercise: { goal } } = this;
+    const nearTop = progress > NEAR_TOP;
+    if (nearTop && !rep.nearTop) Object.assign(rep, { nearTop: true, best: null, sides: {} });
+    if (nearTop || (!rep.nearTop && progress > rep.peak)) {
+      if (rep.best == null || better(goal, reach, rep.best)) rep.best = reach;
+      for (const [side, value] of Object.entries(sides)) {
+        if (rep.sides[side] == null || better(goal, value, rep.sides[side])) rep.sides[side] = value;
+      }
+    }
+    rep.peak = Math.max(rep.peak, progress);
+    rep.full ||= nearTop && reached(goal, reach);
+    rep.path.push([now, progress]);
+  }
+
   finishRep(now) {
-    const { startedAt, peak, full, issues } = this.rep;
+    const { startedAt, movedAt, peak, full, issues, path, best, sides } = this.rep;
     this.rep = null;
     if (peak < MIN_PEAK) {
       this.message = `Not counted. ${this.exercise.shallow}`;
@@ -110,7 +129,13 @@ export class RepTracker {
     if (good) this.goodReps += 1;
     for (const name of problems) this.repIssues[name] = (this.repIssues[name] ?? 0) + 1;
     this.message = good ? "Good rep!" : full ? this.exercise.issues[problems[0]][1] : this.exercise.shallow;
-    return { good, problems };
+    // The turning point is the middle of the time spent within 10% of the peak, so a pause is shared by both halves.
+    const top = path.filter(([, progress]) => progress >= peak * 0.9);
+    const turn = (top[0][0] + top.at(-1)[0]) / 2;
+    return {
+      good, problems, reach: best, sides,
+      times: { first: turn - movedAt, second: now - turn, total: now - movedAt },
+    };
   }
 
   feedback(issues, progress) {

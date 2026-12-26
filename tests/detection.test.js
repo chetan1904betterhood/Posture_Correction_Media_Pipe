@@ -4,6 +4,7 @@ import { jointAngle, toFrame, bodyTurn } from "../src/pose/geometry.js";
 import { EXERCISES, exerciseById } from "../src/pose/exercises.js";
 import { RepTracker } from "../src/pose/repTracker.js";
 import { NeckTracker } from "../src/pose/neckTracker.js";
+import { analyse } from "../src/analysis.js";
 import { ASPECT, frontBody, landmarks, sideBody } from "./people.js";
 
 const FRAME = 1000 / 25;
@@ -136,4 +137,36 @@ test("neck: calibration makes your own posture the zero point", () => {
   assert.equal(last.alert, true);
   tracker.calibrate(Array(10).fill(last.raw));
   assert.equal(neck("neckSide", sideBody({ neck: 20 }), 80, tracker).last.alert, false);
+});
+
+for (const { id, goal } of EXERCISES) {
+  test(`${id}: each rep records its furthest angle and its speed`, () => {
+    const { reps } = play(id, { ms: 3000 });
+    assert.equal(reps.length, 5);
+    for (const rep of reps) {
+      assert.ok(goal.limit < goal.start ? rep.reach <= goal.limit : rep.reach >= goal.limit, `reach ${rep.reach}`);
+      const { first, second, total } = rep.times;
+      assert.ok(Math.abs(first + second - total) < 1);
+      assert.ok(total > 1500 && total < 3000, `total ${total}`);
+      assert.ok(first > 500 && second > 500, `first ${first} second ${second}`);
+    }
+  });
+}
+
+test("knee raises record which leg did the work", () => {
+  const { reps } = play("kneeRaise", { reps: 4 });
+  assert.deepEqual(reps.map((rep) => Object.keys(rep.sides).join()), ["right", "left", "right", "left"]);
+});
+
+test("arm raises record both arms", () => {
+  const { reps } = play("lateralRaise", { pose: (t) => frontBody({ left: 8 + 95 * t, right: 8 + 80 * t }) });
+  assert.ok(reps.every((rep) => rep.sides.left - rep.sides.right > 8));
+});
+
+test("normal pace isn't called rushed, a hurried pace is", () => {
+  for (const exercise of EXERCISES) {
+    const at = (ms) => analyse({ exercise, log: play(exercise.id, { ms }).reps }, 0).speed.rushed;
+    assert.equal(at(2500), 0, `${exercise.id} normal`);
+    assert.equal(at(1100), 5, `${exercise.id} hurried`);
+  }
 });

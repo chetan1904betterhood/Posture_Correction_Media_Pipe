@@ -4,6 +4,8 @@
 //   signal   the number that moves during a rep
 //   metrics  the live numbers, keyed like `metrics` below
 //   issues   form mistakes true in this frame
+//   reach    the angle that decides whether it's a full rep, compared with `goal`
+//   sides    the same angle for the left and right, where the camera can see it
 import { L, distance, jointAngle, leanAngle, middle, seen, slopeAngle, clamp } from "./geometry.js";
 
 const LEFT = { ear: 7, shoulder: 11, elbow: 13, wrist: 15, hip: 23, knee: 25, ankle: 27 };
@@ -32,6 +34,8 @@ export const EXERCISES = [
     start: "Stand tall to begin.",
     rest: 165, target: 95,
     metrics: { knee: "Knee bend", depth: "Thigh angle", lean: "Torso lean" },
+    goal: { label: "Thigh angle", start: 90, limit: 20, hint: "0° is level with the floor. Aim for 20° or less." },
+    phases: ["Lower", "Stand"],
     shallow: "Go a little deeper, until your thighs are about level.",
     issues: { torsoLean: ["Torso leaning forward", "Lift your chest, you're leaning far forward."] },
     measure(points, side) {
@@ -42,7 +46,7 @@ export const EXERCISES = [
       // 90 = standing, 0 = thigh level with the floor. Doesn't depend on how far away the camera is.
       const thigh = Math.asin(clamp((s.knee.y - s.hip.y) / (distance(s.hip, s.knee) || 1), -1, 1)) * 180 / Math.PI;
       return {
-        signal: knee, full: thigh <= 20,
+        signal: knee, reach: Math.max(0, thigh),
         metrics: { knee: 180 - knee, depth: Math.max(0, thigh), lean },
         issues: { torsoLean: lean > 55 },
       };
@@ -62,6 +66,8 @@ export const EXERCISES = [
     start: "Let your arm hang straight to begin.",
     rest: 150, target: 60,
     metrics: { elbow: "Elbow angle", upperArm: "Elbow drift", lean: "Body swing" },
+    goal: { label: "Elbow angle", start: 165, limit: 70, hint: "Smaller means a higher curl. Aim for 70° or less." },
+    phases: ["Curl", "Lower"],
     shallow: "Curl higher, bringing your hand close to your shoulder.",
     issues: {
       elbowDrift: ["Elbow drifting", "Keep your elbow beside your ribs."],
@@ -74,7 +80,7 @@ export const EXERCISES = [
       if (elbow == null || upperArm == null) return null;
       const lean = Math.abs(leanAngle(s.hip, s.shoulder));
       return {
-        signal: elbow, full: elbow <= 70,
+        signal: elbow, reach: elbow, sides: { [side]: elbow },
         metrics: { elbow, upperArm, lean },
         issues: { elbowDrift: upperArm > 35, bodySwing: lean > 18 },
       };
@@ -94,6 +100,8 @@ export const EXERCISES = [
     start: "Rest your arms by your sides to begin.",
     rest: 22, target: 82,
     metrics: { lift: "Arm lift", even: "Left/right gap", elbow: "Elbow angle" },
+    goal: { label: "Arm lift", start: 10, limit: 72, hint: "90° is shoulder height. Aim for 72° or more with both arms." },
+    phases: ["Lift", "Lower"],
     shallow: "Lift a little higher, up to shoulder height.",
     issues: {
       tooHigh: ["Arms too high", "Stop at shoulder height."],
@@ -110,7 +118,7 @@ export const EXERCISES = [
       const lift = mean(left, right);
       const even = Math.abs(left - right);
       return {
-        signal: lift, full: Math.min(left, right) >= 72,
+        signal: lift, reach: Math.min(left, right), sides: { left, right },
         metrics: { lift, even, elbow },
         issues: { tooHigh: lift > 112, uneven: even > 20, bentArms: lift > 40 && elbow < 130 },
       };
@@ -130,6 +138,8 @@ export const EXERCISES = [
     start: "Bring your hands to your shoulders to begin.",
     rest: 0.25, target: 0.85,
     metrics: { elbow: "Elbow angle", even: "Left/right gap", lean: "Side lean" },
+    goal: { label: "Elbow angle", start: 60, limit: 145, hint: "180° is a straight arm. Aim for 145° or more at the top." },
+    phases: ["Press", "Lower"],
     shallow: "Press all the way up until your arms are straight.",
     issues: {
       uneven: ["Hands uneven", "Press both hands up together."],
@@ -147,7 +157,7 @@ export const EXERCISES = [
       const lean = Math.abs(leanAngle(hips, shoulders));
       const gap = Math.abs(slopeAngle(l.wrist, r.wrist) - slopeAngle(l.shoulder, r.shoulder));
       return {
-        signal: mean(left, right), full: Math.min(...elbows) >= 145,
+        signal: mean(left, right), reach: Math.min(...elbows), sides: { left: elbows[0], right: elbows[1] },
         metrics: { elbow: Math.min(...elbows), even: gap, lean },
         issues: { uneven: mean(left, right) > 0.2 && Math.abs(left - right) > 0.22, sideLean: lean > 12 },
       };
@@ -167,6 +177,8 @@ export const EXERCISES = [
     start: "Stand on both feet to begin.",
     rest: 25, target: 78,
     metrics: { lift: "Knee lift", leg: "Leg", lean: "Side lean" },
+    goal: { label: "Knee lift", start: 0, limit: 68, hint: "90° is hip height. Aim for 68° or more." },
+    phases: ["Lift", "Lower"],
     shallow: "Lift your knee higher, up to hip height.",
     issues: { sideLean: ["Leaning sideways", "Stay tall instead of leaning to one side."] },
     measure(points) {
@@ -180,13 +192,17 @@ export const EXERCISES = [
       const lift = Math.acos(clamp(Math.min(left, right) / standing, 0, 1)) * 180 / Math.PI;
       const lean = Math.abs(leanAngle(hips, shoulders));
       return {
-        signal: lift, full: lift >= 68,
+        signal: lift, reach: lift, sides: { [left < right ? "left" : "right"]: lift },
         metrics: { lift, leg: lift < 30 ? "—" : left < right ? "Left" : "Right", lean },
         issues: { sideLean: lean > 12 },
       };
     },
   },
 ];
+
+/** For some goals a smaller angle is better (a deeper squat), for others a bigger one (a higher arm). */
+export const better = ({ start, limit }, a, b) => (limit < start ? a < b : a > b);
+export const reached = (goal, value) => value === goal.limit || better(goal, value, goal.limit);
 
 export const exerciseById = (id) => EXERCISES.find((exercise) => exercise.id === id);
 

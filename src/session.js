@@ -7,7 +7,7 @@ export class Session {
     this.savedMs = 0;
     this.reps = 0;
     this.goodReps = 0;
-    this.repIssues = {};
+    this.log = [];
     this.active = {};
     this.intervals = {};
   }
@@ -37,11 +37,11 @@ export class Session {
     this.running = true;
   }
 
-  addRep({ good, problems }) {
+  addRep(rep) {
     if (!this.running) return;
+    this.log.push({ ...rep, number: this.reps + 1, set: this.setsDone + 1, inSet: this.repsInSet + 1 });
     this.reps += 1;
-    if (good) this.goodReps += 1;
-    for (const name of problems) this.repIssues[name] = (this.repIssues[name] ?? 0) + 1;
+    if (rep.good) this.goodReps += 1;
   }
 
   /** The mistakes happening right now. Call it on every frame. */

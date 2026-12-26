@@ -118,10 +118,22 @@
               <button id="finishButton" class="quiet" type="button" hidden>Finish early</button>
             </div>
             <p id="sessionHint" class="note"></p>
+            <button id="reopenButton" class="quiet reopen" type="button" hidden>See last analysis</button>
           </section>
         </div>
       </main>
     </div>
+    <dialog id="analysis" class="analysis" aria-labelledby="analysisTitle">
+      <div class="analysis-box">
+        <header>
+          <h2 id="analysisTitle"></h2>
+          <button id="analysisClose" class="close" type="button" aria-label="Close">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 18 18M18 6 6 18" /></svg>
+          </button>
+        </header>
+        <div id="analysisBody" class="analysis-body"></div>
+      </div>
+    </dialog>
     <div id="toast" class="toast" role="alert" hidden></div>
     <script type="module" src="/src/main.js"></script>
   </body>
