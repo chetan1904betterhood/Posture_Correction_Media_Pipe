@@ -1,923 +1,633 @@
-import { FilesetResolver, PoseLandmarker } from "@mediapipe/tasks-vision";
+import "@fontsource-variable/bricolage-grotesque";
+import "@fontsource-variable/figtree";
 import "./styles.css";
+import { PoseDetector } from "./pose/detector.js";
+import { EXERCISES, exerciseById } from "./pose/exercises.js";
+import { NECK_CHECKS, NeckTracker } from "./pose/neckTracker.js";
+import { RepTracker } from "./pose/repTracker.js";
+import { Session, formatClock, formatLength } from "./session.js";
+import { cameraDrawing, mountFigure } from "./ui/figure.js";
+import { countUp, move, pop, reveal, revealAll, say } from "./ui/motion.js";
+import { drawSkeleton } from "./ui/overlay.js";
 
-const video = document.querySelector("#camera");
-const canvas = document.querySelector("#overlay");
-const context = canvas.getContext("2d");
-const cameraButton = document.querySelector("#cameraButton");
-const calibrateButton = document.querySelector("#calibrateButton");
-const cameraPlaceholder = document.querySelector("#cameraPlaceholder");
-const postureWarning = document.querySelector("#postureWarning");
-const statusBadge = document.querySelector("#statusBadge");
-const switchCameraButton = document.querySelector("#switchCameraButton");
-const results = document.querySelector("#results");
-const toast = document.querySelector("#toast");
-const checkboxes = [...document.querySelectorAll('input[name="check"]')];
-const modeButtons = [...document.querySelectorAll(".mode-button")];
-const postureControls = document.querySelector("#postureControls");
-const postureResults = document.querySelector("#postureResults");
-const exercisePanel = document.querySelector("#exercisePanel");
-const exerciseResults = document.querySelector("#exerciseResults");
-const repCount = document.querySelector("#repCount");
-const squatFeedback = document.querySelector("#squatFeedback");
-const kneeMetric = document.querySelector("#kneeMetric");
-const depthMetric = document.querySelector("#depthMetric");
-const depthMetricCard = document.querySelector("#depthMetricCard");
-const torsoMetric = document.querySelector("#torsoMetric");
-const torsoMetricCard = document.querySelector("#torsoMetricCard");
-const sessionTimer = document.querySelector("#sessionTimer");
-const sessionHint = document.querySelector("#sessionHint");
-const sessionStartButton = document.querySelector("#sessionStartButton");
-const sessionPauseButton = document.querySelector("#sessionPauseButton");
-const sessionFinishButton = document.querySelector("#sessionFinishButton");
-const sessionTimerLabel = document.querySelector("#sessionTimerLabel");
-const postureSessionSettings = document.querySelector("#postureSessionSettings");
-const exerciseSessionSettings = document.querySelector("#exerciseSessionSettings");
-const postureHoursInput = document.querySelector("#postureHoursInput");
-const postureMinutesInput = document.querySelector("#postureMinutesInput");
-const postureSecondsInput = document.querySelector("#postureSecondsInput");
-const targetRepsInput = document.querySelector("#targetRepsInput");
-const targetSetsInput = document.querySelector("#targetSetsInput");
-const setControls = document.querySelector("#setControls");
-const setCount = document.querySelector("#setCount");
-const repProgress = document.querySelector("#repProgress");
-const sessionReport = document.querySelector("#sessionReport");
-const reportTitle = document.querySelector("#reportTitle");
-const reportSummary = document.querySelector("#reportSummary");
-const reportIssues = document.querySelector("#reportIssues");
-const newSessionButton = document.querySelector("#newSessionButton");
-
-const DEFAULT_LIMITS = {
-  neckSide: 15,
-  neckFront: 6,
+const $ = (id) => document.getElementById(id);
+const COUNTDOWN = 5;
+const SET_UP = {
+  posture: {
+    title: "Check how you're holding your neck",
+    steps: "Sit side-on to catch your head drifting forward, or face the camera to catch it tilting.",
+    camera: { angle: "90° to your side, or 0° in front", height: "Eye level", distance: "0.7–1.5 m away", tilt: "Upright, lens level", fit: "Head and shoulders, hips if you can" },
+  },
 };
 
-const BAD_SECONDS = 1;
-let poseLandmarker = null;
+const video = $("camera");
+const canvas = $("overlay");
+const checks = [...document.querySelectorAll('input[name="check"]')];
+const modeButtons = [...document.querySelectorAll("[data-mode]")];
+const inputs = ["repsInput", "setsInput", "minutesInput", "secondsInput"].map($);
+const detector = new PoseDetector();
+const necks = Object.fromEntries(Object.keys(NECK_CHECKS).map((name) => [name, new NeckTracker(name)]));
+
+let mode = "exercise";
+let exercise = EXERCISES[0];
+let reps = new RepTracker(exercise);
 let stream = null;
-let animationFrame = null;
+let starting = false;
+let facing = "user";
+let frameRequest = null;
 let lastVideoTime = -1;
-let badSince = { neckSide: null, neckFront: null };
-let limits = { ...DEFAULT_LIMITS };
-let calibrating = false;
-let facingMode = "user";
-let mode = "posture";
-let squatTracking = { descending: false, reachedDepth: false, reps: 0, lastRepMessage: "" };
 let session = null;
+let countdown = null;
+let calibrating = null;
+let voice = false;
+let lastSpoken = { text: "", at: 0 };
+let wakeLock = null;
+let stopIntroFigure = () => {};
+const cardFigures = new Map();
 
-const ISSUE_LABELS = {
-  neckSide: "Neck — Side",
-  neckFront: "Neck — Front",
-  torsoLean: "Torso lean",
-  squatDepth: "Squat depth",
-};
+/* ---------- small helpers ---------- */
 
-function updateCameraMirror() {
-  const mirror = facingMode === "user";
-  video.style.transform = mirror ? "scaleX(-1)" : "none";
-  canvas.style.transform = mirror ? "scaleX(-1)" : "none";
+function toast(message) {
+  const box = $("toast");
+  box.textContent = message;
+  box.hidden = true;
+  reveal(box, { y: 30 });
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { box.hidden = true; }, 4500);
 }
 
-function showToast(message, duration = 4000) {
-  toast.textContent = message;
-  toast.classList.add("show");
-  window.clearTimeout(showToast.timer);
-  showToast.timer = window.setTimeout(() => toast.classList.remove("show"), duration);
-}
-
-function selectedChecks() {
-  return checkboxes.filter((checkbox) => checkbox.checked).map((checkbox) => checkbox.value);
-}
-
-function formatDuration(milliseconds) {
-  const totalSeconds = Math.floor(Math.max(0, milliseconds) / 1000);
-  const seconds = String(totalSeconds % 60).padStart(2, "0");
-  const minutes = String(Math.floor(totalSeconds / 60) % 60).padStart(2, "0");
-  const hours = String(Math.floor(totalSeconds / 3600)).padStart(2, "0");
-  return `${hours}:${minutes}:${seconds}`;
-}
-
-function formatTrackedDuration(milliseconds) {
-  return milliseconds < 60000
-    ? `${(Math.max(0, milliseconds) / 1000).toFixed(1)}s`
-    : formatDuration(milliseconds);
-}
-
-function sessionElapsedAt(now) {
-  const elapsed = session.elapsedMs + (session.running ? now - session.startedAt : 0);
-  return session.mode === "posture" ? Math.min(elapsed, session.targetDurationMs) : elapsed;
-}
-
-function getSessionTargets() {
-  if (mode === "posture") {
-    const hours = postureHoursInput.valueAsNumber;
-    const minutes = postureMinutesInput.valueAsNumber;
-    const seconds = postureSecondsInput.valueAsNumber;
-    const validParts = Number.isInteger(hours) && hours >= 0 && hours <= 99 &&
-      Number.isInteger(minutes) && minutes >= 0 && minutes <= 59 &&
-      Number.isInteger(seconds) && seconds >= 0 && seconds <= 59;
-    const durationMs = (hours * 3600 + minutes * 60 + seconds) * 1000;
-    return validParts && durationMs > 0 ? { durationMs } : null;
-  }
-
-  const reps = targetRepsInput.valueAsNumber;
-  const sets = targetSetsInput.valueAsNumber;
-  return Number.isInteger(reps) && reps >= 1 && reps <= 100 &&
-    Number.isInteger(sets) && sets >= 1 && sets <= 20
-    ? { reps, sets }
-    : null;
-}
-
-function closeSessionIssues(elapsedAt) {
-  for (const [name, startedAt] of Object.entries(session.activeIssues)) {
-    session.issueIntervals[name].push({ start: startedAt, end: elapsedAt });
-    delete session.activeIssues[name];
-  }
-}
-
-function updateSessionIssues(issueNames, now) {
-  if (!session?.running) return;
-
-  const elapsedAt = sessionElapsedAt(now);
-  const currentIssues = new Set(issueNames);
-  for (const [name, startedAt] of Object.entries(session.activeIssues)) {
-    if (!currentIssues.has(name)) {
-      session.issueIntervals[name].push({ start: startedAt, end: elapsedAt });
-      delete session.activeIssues[name];
-    }
-  }
-  for (const name of currentIssues) {
-    if (session.activeIssues[name] == null) {
-      session.activeIssues[name] = elapsedAt;
-      session.issueIntervals[name] ??= [];
-    }
-  }
-}
-
-function updateSessionControls() {
-  const running = Boolean(session?.running);
-  const hasSession = Boolean(session);
-  const targets = getSessionTargets();
-  const exerciseMode = mode === "exercise";
-  postureSessionSettings.hidden = exerciseMode;
-  exerciseSessionSettings.hidden = !exerciseMode;
-  sessionTimerLabel.textContent = exerciseMode ? "Elapsed time" : "Time remaining";
-  sessionStartButton.textContent = exerciseMode ? "Start workout" : "Start timer";
-  sessionStartButton.disabled = !stream || hasSession || calibrating || !targets;
-  sessionPauseButton.hidden = !hasSession;
-  sessionPauseButton.textContent = running ? "Pause" : "Resume";
-  sessionFinishButton.hidden = !hasSession;
-  sessionPauseButton.disabled = !stream;
-  setControls.hidden = mode !== "exercise" || !hasSession || session.mode !== "exercise";
-  const targetReps = session?.targetReps ?? targetRepsInput.valueAsNumber;
-  const targetSets = session?.targetSets ?? targetSetsInput.valueAsNumber;
-  [postureHoursInput, postureMinutesInput, postureSecondsInput, targetRepsInput, targetSetsInput]
-    .forEach((input) => {
-      input.disabled = hasSession;
-    });
-  const completedSets = session?.sets.length ?? 0;
-  const repsInSet = session ? session.reps % session.targetReps : 0;
-  setCount.textContent = `${completedSets} / ${targetSets}`;
-  repProgress.textContent = `${repsInSet} / ${targetReps}`;
-  const previewDuration = targets?.durationMs ?? 0;
-  const timeValue = hasSession
-    ? session.mode === "posture"
-      ? Math.max(0, session.targetDurationMs - sessionElapsedAt(performance.now()))
-      : sessionElapsedAt(performance.now())
-    : sessionReport.hidden && !exerciseMode ? previewDuration : 0;
-  sessionTimer.textContent = formatDuration(timeValue);
-
-  const modeLocked = hasSession;
-  modeButtons.forEach((button) => {
-    button.disabled = modeLocked;
-  });
-  checkboxes.forEach((checkbox) => {
-    checkbox.disabled = modeLocked;
-  });
-  calibrateButton.disabled = !stream || modeLocked;
-
-  if (!hasSession) {
-    sessionHint.textContent = sessionReport.hidden
-      ? stream
-        ? exerciseMode
-          ? "Set a rep and set target; statistics appear automatically when the workout goal is reached."
-          : "Choose a duration; posture statistics appear automatically when the countdown ends."
-        : "Start the camera, set your target, then begin."
-      : "Session complete. Review your analytics below or start another session.";
-  } else if (running) {
-    sessionHint.textContent = exerciseMode
-      ? `Tracking ${session.targetReps} reps per set for ${session.targetSets} sets.`
-      : "Posture countdown is running. Statistics will appear when it reaches zero.";
-  } else {
-    sessionHint.textContent = stream
-      ? "Session paused. Resume when ready or finish early to view statistics."
-      : "Session paused. Restart the camera to resume or finish early to view statistics.";
-  }
-}
-
-function startSession() {
-  const targets = getSessionTargets();
-  if (!stream || session || calibrating || !targets) return;
-
-  session = {
-    mode,
-    running: true,
-    startedAt: performance.now(),
-    elapsedMs: 0,
-    targetDurationMs: targets.durationMs ?? null,
-    targetReps: targets.reps ?? null,
-    targetSets: targets.sets ?? null,
-    reps: 0,
-    activeIssues: {},
-    issueIntervals: {},
-    sets: [],
-    completedGoal: false,
-  };
-  sessionReport.hidden = true;
-  badSince = { neckSide: null, neckFront: null };
-  if (mode === "exercise") {
-    squatTracking = { descending: false, reachedDepth: false, reps: 0, lastRepMessage: "" };
-    repCount.textContent = "0";
-    squatFeedback.textContent = "Stand tall to begin your first rep.";
-    kneeMetric.textContent = "—";
-    depthMetric.textContent = "Waiting";
-    torsoMetric.textContent = "—";
-    depthMetricCard.classList.remove("good", "needs-work");
-    torsoMetricCard.classList.remove("good", "needs-work");
-  }
-  updateSessionControls();
-}
-
-function pauseSession() {
-  if (!session?.running) return;
-  if (session.mode === "posture" &&
-    sessionElapsedAt(performance.now()) >= session.targetDurationMs) {
-    finishSession();
-    return;
-  }
-
+/** Reads short cues out loud, because you can't read the screen from three metres away. */
+function speak(text, { always = false } = {}) {
+  if (!voice || !window.speechSynthesis) return;
   const now = performance.now();
-  const elapsedAt = sessionElapsedAt(now);
-  closeSessionIssues(elapsedAt);
-  session.elapsedMs = elapsedAt;
-  session.running = false;
-  updateSessionControls();
+  if (!always && (speechSynthesis.speaking || (text === lastSpoken.text && now - lastSpoken.at < 6000))) return;
+  lastSpoken = { text, at: now };
+  if (always) speechSynthesis.cancel();
+  speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(text), { rate: 1.05, lang: "en" }));
 }
 
-function resumeSession() {
-  if (!session || session.running || !stream) return;
-  session.startedAt = performance.now();
-  session.running = true;
-  updateSessionControls();
-  finishSessionIfGoalReached();
+async function keepScreenOn(on) {
+  try {
+    if (on) wakeLock ??= await navigator.wakeLock?.request("screen");
+    else { await wakeLock?.release(); wakeLock = null; }
+  } catch { wakeLock = null; }
 }
 
-function recordSessionRep() {
-  if (!session?.running || session.mode !== "exercise") return;
-
-  session.reps += 1;
-  if (session.reps % session.targetReps === 0) {
-    session.sets.push({ reps: session.targetReps });
-    if (session.sets.length >= session.targetSets) {
-      session.completedGoal = true;
-    }
-  }
-}
-
-function mergeIntervals(intervals) {
-  const sorted = intervals
-    .filter((interval) => interval.end > interval.start)
-    .sort((a, b) => a.start - b.start);
-  const merged = [];
-  for (const interval of sorted) {
-    const previous = merged[merged.length - 1];
-    if (previous && interval.start <= previous.end) {
-      previous.end = Math.max(previous.end, interval.end);
-    } else {
-      merged.push({ ...interval });
-    }
-  }
-  return merged;
-}
-
-function renderSessionReport(completedSession) {
-  const elapsedMs = completedSession.elapsedMs;
-  const issueStats = Object.entries(completedSession.issueIntervals).map(([name, intervals]) => {
-    const durations = intervals.map((interval) => interval.end - interval.start);
-    return {
-      name,
-      duration: durations.reduce((sum, duration) => sum + duration, 0),
-      longest: Math.max(0, ...durations),
-    };
-  }).filter((issue) => issue.duration > 0);
-  const allIntervals = Object.values(completedSession.issueIntervals).flat();
-  const errorMs = mergeIntervals(allIntervals)
-    .reduce((sum, interval) => sum + interval.end - interval.start, 0);
-  const stats = [
-    ["Session duration", formatDuration(elapsedMs)],
-    ["Time with any issue", formatTrackedDuration(errorMs)],
-  ];
-
-  if (completedSession.mode === "exercise") {
-    stats.push(
-      ["Completed reps", String(completedSession.reps)],
-      ["Completed sets", String(completedSession.sets.length)],
-      [
-        "Reps per set",
-        completedSession.sets.map((set) => set.reps).join(", ") || "Not recorded",
-      ]
-    );
-    reportTitle.textContent = "Squat session analytics";
-  } else {
-    reportTitle.textContent = "Posture session analytics";
-  }
-
-  reportSummary.replaceChildren();
-  for (const [label, value] of stats) {
-    const card = document.createElement("div");
-    card.className = "report-stat";
-    const title = document.createElement("span");
-    title.textContent = label;
-    const result = document.createElement("strong");
-    result.textContent = value;
-    card.append(title, result);
-    reportSummary.append(card);
-  }
-
-  reportIssues.replaceChildren();
-  if (!issueStats.length) {
-    const empty = document.createElement("p");
-    empty.className = "report-empty";
-    empty.textContent = "No incorrect posture or form issues were detected.";
-    reportIssues.append(empty);
-  } else {
-    for (const issue of issueStats) {
-      const row = document.createElement("div");
-      row.className = "report-issue";
-      const label = document.createElement("span");
-      label.textContent = `${ISSUE_LABELS[issue.name]} · longest ${formatTrackedDuration(issue.longest)}`;
-      const duration = document.createElement("strong");
-      duration.textContent = formatTrackedDuration(issue.duration);
-      row.append(label, duration);
-      reportIssues.append(row);
-    }
-  }
-  sessionReport.hidden = false;
-  sessionReport.scrollIntoView({ behavior: "smooth", block: "nearest" });
-}
-
-function finishSession() {
-  if (!session) return;
-  if (session.running) {
-    const now = performance.now();
-    const elapsedAt = sessionElapsedAt(now);
-    closeSessionIssues(elapsedAt);
-    session.elapsedMs = elapsedAt;
-    session.running = false;
-  }
-
-  renderSessionReport(session);
-  session = null;
-  updateSessionControls();
-}
-
-function finishSessionIfGoalReached() {
-  if (!session) return;
-  const postureTimerDone = session.mode === "posture" && session.running &&
-    sessionElapsedAt(performance.now()) >= session.targetDurationMs;
-  if (postureTimerDone || session.completedGoal) finishSession();
-}
-
-function angleBetweenPoints(a, b) {
-  return Math.atan2(b.y - a.y, b.x - a.x);
-}
-
-function angleFromVertical(a, b) {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  return Math.abs(Math.atan2(dx, dy) * 180 / Math.PI);
-}
-
-function angleFromHorizontal(a, b) {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  return Math.abs(Math.atan2(dy, dx) * 180 / Math.PI);
-}
-
-function jointAngle(a, vertex, c) {
-  const first = { x: a.x - vertex.x, y: a.y - vertex.y };
-  const second = { x: c.x - vertex.x, y: c.y - vertex.y };
-  const dot = first.x * second.x + first.y * second.y;
-  const lengths = Math.hypot(first.x, first.y) * Math.hypot(second.x, second.y);
-  if (!lengths) return null;
-  const cosine = Math.max(-1, Math.min(1, dot / lengths));
-  return Math.acos(cosine) * 180 / Math.PI;
-}
-
-function chooseSquatSide(points) {
-  const left = { shoulder: points[11], hip: points[23], knee: points[25], ankle: points[27] };
-  const right = { shoulder: points[12], hip: points[24], knee: points[26], ankle: points[28] };
-  const visibility = (point) => point.visibility ?? 1;
-  const sideScore = (side) => Object.values(side).reduce((sum, point) => sum + visibility(point), 0);
-  return sideScore(left) >= sideScore(right) ? left : right;
-}
-
-function getSquatMeasurements(points) {
-  const side = chooseSquatSide(points);
-  if (!Object.values(side).every((point) => visiblePoint(point))) return null;
-
-  const toPixels = ({ x, y }) => ({ x: x * video.videoWidth, y: y * video.videoHeight });
-  const shoulder = toPixels(side.shoulder);
-  const hip = toPixels(side.hip);
-  const knee = toPixels(side.knee);
-  const ankle = toPixels(side.ankle);
-  const kneeAngle = jointAngle(hip, knee, ankle);
-  if (kneeAngle == null) return null;
-
-  return {
-    kneeAngle,
-    torsoLean: angleFromVertical(shoulder, hip),
-    deepEnough: side.hip.y >= side.knee.y - 0.035,
-  };
-}
-
-function visiblePoint(point, threshold = 0.5) {
-  return point.visibility == null || point.visibility >= threshold;
-}
-
-function chooseSide(points) {
-  return points[11].visibility >= points[12].visibility
-    ? { ear: points[7], shoulder: points[11], hip: points[23] }
-    : { ear: points[8], shoulder: points[12], hip: points[24] };
-}
-
-function checkNeckSide(points) {
-  const side = chooseSide(points);
-  if (!visiblePoint(side.ear) || !visiblePoint(side.shoulder) || !visiblePoint(side.hip)) return null;
-
-  const headAngle = angleFromVertical(side.shoulder, side.ear);
-  const torsoAngle = angleFromVertical(side.hip, side.shoulder);
-  const angle = Math.abs(headAngle - torsoAngle);
-  return { angle, bad: angle > limits.neckSide, label: `Neck Side ${angle.toFixed(0)}°` };
-}
-
-function checkNeckFront(points) {
-  const leftEar = points[7];
-  const rightEar = points[8];
-  if (!visiblePoint(leftEar) || !visiblePoint(rightEar)) return null;
-
-  let angle = angleFromHorizontal(leftEar, rightEar);
-  angle = Math.min(angle, 180 - angle);
-  return { angle, bad: angle > limits.neckFront, label: `Neck Front ${angle.toFixed(0)}°` };
-}
-
-const CHECKS = {
-  neckSide: checkNeckSide,
-  neckFront: checkNeckFront,
+const whole = (input, min, max) => {
+  const value = input.valueAsNumber;
+  return Number.isInteger(value) && value >= min && value <= max ? value : null;
 };
 
-function updateResultCards(partResults) {
-  postureWarning.hidden = !Object.values(partResults).some((data) => data?.alert);
-
-  if (!Object.keys(partResults).length) {
-    results.innerHTML = '<p class="empty-result">Select at least one check.</p>';
-    return;
+function targets() {
+  if (mode === "exercise") {
+    const [r, s] = [whole($("repsInput"), 1, 100), whole($("setsInput"), 1, 20)];
+    return r && s ? { reps: r, sets: s } : null;
   }
-
-  results.innerHTML = Object.entries(partResults).map(([name, data]) => {
-    if (!data) {
-      return `
-        <article class="result-card neutral">
-          <div><strong>${name}</strong><span>Not visible</span></div>
-        </article>`;
-    }
-
-    const state = data.alert ? "alert" : data.bad ? "waiting" : "good";
-    const detail = data.alert ? "Fix posture" : data.bad ? "Hold posture check" : "Looking good";
-    return `
-      <article class="result-card ${state}">
-        <div><strong>${name}</strong><span>${detail}</span></div>
-        <b>${data.angle.toFixed(0)}°</b>
-      </article>`;
-  }).join("");
+  const [m, s] = [whole($("minutesInput"), 0, 180), whole($("secondsInput"), 0, 59)];
+  return m != null && s != null && m + s > 0 ? { durationMs: (m * 60 + s) * 1000 } : null;
 }
 
-function setMode(nextMode) {
-  mode = nextMode;
-  for (const button of modeButtons) {
-    const active = button.dataset.mode === mode;
-    button.classList.toggle("active", active);
+/* ---------- choosing what to do ---------- */
+
+function buildPicker() {
+  $("exercisePicker").innerHTML = EXERCISES.map(({ id, name, short, view }) => `
+    <button type="button" class="pick" data-exercise="${id}" aria-pressed="false">
+      <span class="pick-figure"></span>
+      <span class="pick-text"><strong>${name}</strong><small>${short}</small></span>
+      <span class="pick-view">${view === "side" ? "Side view" : "Front view"}</span>
+    </button>`).join("");
+  document.querySelectorAll("[data-exercise]").forEach((button) => {
+    button.addEventListener("click", () => chooseExercise(button.dataset.exercise));
+  });
+}
+
+function chooseExercise(id) {
+  if (session || countdown) return;
+  exercise = exerciseById(id);
+  reps = new RepTracker(exercise);
+  document.querySelectorAll("[data-exercise]").forEach((button) => {
+    const active = button.dataset.exercise === id;
+    if (active && button.getAttribute("aria-pressed") !== "true") pop(button, 0.97);
     button.setAttribute("aria-pressed", String(active));
-  }
-
-  const exerciseMode = mode === "exercise";
-  postureControls.hidden = exerciseMode;
-  postureResults.hidden = exerciseMode;
-  exercisePanel.hidden = !exerciseMode;
-  exerciseResults.hidden = !exerciseMode;
-  postureWarning.hidden = true;
-  badSince = { neckSide: null, neckFront: null };
-  updateSessionControls();
+    cardFigures.get(button)?.();
+    cardFigures.set(button, mountFigure(button.querySelector(".pick-figure"), button.dataset.exercise, { loop: active }));
+  });
+  showSetUp();
 }
 
-function updateSquatResults(measurements) {
-  if (!measurements) {
-    squatTracking.descending = false;
-    squatTracking.reachedDepth = false;
-    squatFeedback.textContent = "Pose not clear. Stand side-on with your full body in frame.";
-    kneeMetric.textContent = "—";
-    depthMetric.textContent = "Not visible";
-    torsoMetric.textContent = "—";
-    depthMetricCard.classList.remove("good", "needs-work");
-    torsoMetricCard.classList.remove("good", "needs-work");
-    return;
-  }
+function chooseMode(next, { animated = true } = {}) {
+  if (session || countdown || calibrating) return;
+  mode = next;
+  modeButtons.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
+  const x = mode === "exercise" ? "0%" : "100%";
+  move(document.querySelector(".modes-pill"), { x }, animated ? undefined : { duration: 0 });
+  const isExercise = mode === "exercise";
+  $("exercisePicker").hidden = !isExercise;
+  $("posturePicker").hidden = isExercise;
+  $("exerciseSettings").hidden = !isExercise;
+  $("postureSettings").hidden = isExercise;
+  Object.values(necks).forEach((neck) => neck.reset());
+  reps.reset();
+  showSetUp();
+  if (animated) revealAll([...document.querySelectorAll(isExercise ? ".pick" : "#posturePicker > *")]);
+}
 
-  const { kneeAngle, torsoLean, deepEnough } = measurements;
-  kneeMetric.textContent = `${Math.round(180 - kneeAngle)}°`;
-  torsoMetric.textContent = `${Math.round(torsoLean)}°`;
-  depthMetricCard.classList.toggle("good", deepEnough && kneeAngle < 120);
-  depthMetricCard.classList.toggle("needs-work", !deepEnough && kneeAngle < 120);
-  torsoMetricCard.classList.toggle("needs-work", torsoLean > 55 && kneeAngle < 155);
-  torsoMetricCard.classList.toggle("good", !(torsoLean > 55 && kneeAngle < 155));
+function showSetUp() {
+  const isExercise = mode === "exercise";
+  const camera = isExercise ? exercise.camera : SET_UP.posture.camera;
+  $("introTitle").textContent = isExercise ? exercise.name : SET_UP.posture.title;
+  $("introSteps").textContent = isExercise ? exercise.steps : SET_UP.posture.steps;
+  $("introCamera").textContent = `Camera: ${camera.angle}, ${camera.height.toLowerCase()}, ${camera.distance}`;
+  $("report").hidden = true;
+  stopIntroFigure();
+  stopIntroFigure = mountFigure($("introFigure"), isExercise ? exercise.id : "neckSide");
 
-  let feedback;
-  if (kneeAngle < 150 && !squatTracking.descending) {
-    squatTracking.descending = true;
-    squatTracking.reachedDepth = false;
-    squatTracking.lastRepMessage = "";
-  }
-  if (squatTracking.descending && deepEnough && kneeAngle < 120) {
-    squatTracking.reachedDepth = true;
-  }
+  $("cameraGuide").innerHTML = `
+    <div class="card-head"><h2>Where to put the camera</h2></div>
+    <div class="guide-body"><div class="guide-drawings">${cameraDrawing({ view: isExercise ? exercise.view : "side", height: camera.height })}</div>
+    <dl>
+      <div><dt>Camera angle</dt><dd>${camera.angle}</dd></div>
+      <div><dt>Height</dt><dd>${camera.height}</dd></div>
+      <div><dt>Distance</dt><dd>${camera.distance}</dd></div>
+      <div><dt>Phone tilt</dt><dd>${camera.tilt}</dd></div>
+      <div><dt>In the picture</dt><dd>${camera.fit}</dd></div>
+    </dl></div>`;
+  revealAll([...document.querySelectorAll("#cameraGuide figure, #cameraGuide dl > div")]);
+  buildLive();
+  setHud({ count: mode === "exercise" ? 0 : "–", label: mode === "exercise" ? "reps" : "neck", arc: 0, state: "idle", feedback: isExercise ? exercise.start : "Looking for you…" });
+  refresh();
+}
 
-  if (squatTracking.descending && kneeAngle > 155) {
-    squatTracking.reps += 1;
-    recordSessionRep();
-    if (squatTracking.reachedDepth) {
-      squatTracking.lastRepMessage = "Good rep — you reached a solid depth.";
-    } else {
-      squatTracking.lastRepMessage = "Rep complete. Try to reach thigh-parallel depth next time.";
+/* ---------- live numbers ---------- */
+
+function buildLive() {
+  const cards = mode === "exercise"
+    ? Object.entries(exercise.metrics)
+    : checks.filter((check) => check.checked).map((check) => [check.value, NECK_CHECKS[check.value].name]);
+  $("live").innerHTML = cards.length
+    ? cards.map(([key, label]) => `<div class="metric" data-metric="${key}"><span>${label}</span><strong>–</strong><small></small></div>`).join("")
+    : `<p class="note">Turn on at least one neck check.</p>`;
+}
+
+function setMetric(key, value, note = "", state = "idle") {
+  const card = document.querySelector(`[data-metric="${key}"]`);
+  if (!card) return;
+  card.dataset.state = state;
+  card.querySelector("strong").textContent = typeof value === "number" ? `${Math.round(value)}°` : value ?? "–";
+  card.querySelector("small").textContent = note;
+}
+
+function setHud({ count, label, arc, state, feedback }) {
+  $("repCount").textContent = count;
+  $("repTarget").textContent = label;
+  $("ringArc").style.strokeDashoffset = String(1 - arc);
+  $("stage").dataset.state = state;
+  say($("feedback"), feedback);
+}
+
+function repLabel() {
+  return session?.mode === "exercise" ? `of ${session.targetReps}` : "reps";
+}
+
+/* ---------- each camera frame ---------- */
+
+function onExerciseFrame(points, turn, now) {
+  const out = reps.next(points, turn, now);
+  if (out.rep) {
+    session?.addRep(out.rep);
+    pop($("repRing"));
+    const count = session ? session.repsInSet || session.targetReps : out.reps;
+    speak(out.rep.good ? String(count) : `${count}. ${out.feedback}`, { always: true });
+  } else if (out.issues.length) {
+    speak(out.feedback);
+  } else if (out.state !== "tracking" && session?.running) {
+    speak(out.feedback);
+  }
+  session?.setIssues(out.issues, now);
+
+  const state = out.issues.length ? "warn" : out.full ? "good" : "idle";
+  const finishedSet = session && session.reps > 0 && session.repsInSet === 0 && !out.inRep;
+  setHud({
+    count: session ? (finishedSet ? session.targetReps : session.repsInSet) : out.reps,
+    label: repLabel(), arc: out.progress, state, feedback: out.feedback,
+  });
+  for (const key of Object.keys(exercise.metrics)) setMetric(key, out.metrics[key], "", state === "warn" ? "warn" : "idle");
+  if (out.rep) refresh();
+  return state;
+}
+
+function onPostureFrame(points, turn, now) {
+  const issues = [];
+  const active = [];
+  const waiting = [];
+  for (const { value: name, checked } of checks) {
+    if (!checked) continue;
+    const config = NECK_CHECKS[name];
+    const out = necks[name].next(points, turn, now);
+    if (out.state !== "tracking") {
+      waiting.push(out.state === "view" ? config.turnHint : "Move so your head and shoulders are in the picture");
+      setMetric(name, "–", out.state === "view" ? config.turnHint : "Can't see you clearly", "idle");
+      continue;
     }
-    squatTracking.descending = false;
-    squatTracking.reachedDepth = false;
+    calibrating?.samples[name]?.push(out.raw);
+    if (out.alert) issues.push(name);
+    active.push({ name, ...out });
+    setMetric(name, out.angle, out.alert ? `Over your ${Math.round(out.limit)}° limit` : "Looking good", out.alert ? "warn" : "good");
   }
+  session?.setIssues(issues, now);
 
-  if (squatTracking.descending && torsoLean > 55) {
-    feedback = "Your torso is leaning forward a lot — try lifting your chest.";
-  } else if (squatTracking.descending && kneeAngle < 120 && !deepEnough) {
-    feedback = "Go a little deeper, aiming to bring your hip down to knee height.";
-  } else if (squatTracking.descending && kneeAngle < 120 && deepEnough) {
-    feedback = "Good depth — press through your feet to stand.";
-  } else if (squatTracking.descending) {
-    feedback = "Lower with control and keep your feet planted.";
-  } else if (squatTracking.lastRepMessage) {
-    feedback = squatTracking.lastRepMessage;
+  const worst = active.sort((a, b) => b.angle / b.limit - a.angle / a.limit)[0];
+  const advice = { neckSide: "Bring your head back over your shoulders.", neckFront: "Level your head." };
+  const feedback = calibrating ? "Hold your best posture…"
+    : issues.length ? advice[issues[0]]
+    : worst ? "Your neck looks good."
+    : waiting.length ? `${waiting[0]}.` : "Turn on at least one neck check.";
+  if (issues.length) speak(feedback);
+  const state = issues.length ? "warn" : worst ? "good" : "idle";
+  setHud({
+    count: worst ? `${Math.round(worst.angle)}°` : "–", label: "neck",
+    arc: worst ? Math.min(1, worst.angle / (worst.limit * 2)) : 0, state, feedback,
+  });
+  return state;
+}
+
+function onFrame() {
+  frameRequest = requestAnimationFrame(onFrame);
+  if (!stream || video.readyState < 2 || video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+  const now = performance.now();
+  const { points, turn } = detector.detect(video, now);
+  let state = "idle";
+  if (session && !session.running) {
+    setHud({ count: $("repCount").textContent, label: $("repTarget").textContent, arc: 0, state, feedback: "Paused." });
+  } else if (countdown) {
+    setHud({ count: 0, label: repLabel(), arc: 0, state, feedback: "Get into position." });
   } else {
-    feedback = "Stand tall to begin your squat.";
+    state = mode === "exercise" ? onExerciseFrame(points, turn, now) : onPostureFrame(points, turn, now);
   }
-
-  repCount.textContent = String(squatTracking.reps);
-  depthMetric.textContent = squatTracking.descending
-    ? (kneeAngle < 120 ? (deepEnough ? "Good" : "Shallow") : "In progress")
-    : "Standing";
-  squatFeedback.textContent = feedback;
-  updateSessionControls();
+  drawSkeleton(canvas, video, points, state);
+  if (session?.isDone(now)) finish();
 }
 
-async function createPoseLandmarker() {
-  statusBadge.textContent = "Loading model";
-  const vision = await FilesetResolver.forVisionTasks(
-    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm"
-  );
+/* ---------- camera ---------- */
 
-  const modelAssetPath =
-    "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
-
+async function openStream() {
+  const media = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+  });
+  video.srcObject = media;
   try {
-    poseLandmarker = await PoseLandmarker.createFromOptions(vision, {
-      baseOptions: { modelAssetPath, delegate: "GPU" },
-      runningMode: "VIDEO",
-      numPoses: 1,
-    });
+    await video.play();
   } catch (error) {
-    console.warn("GPU pose model unavailable; falling back to CPU.", error);
-    poseLandmarker = await PoseLandmarker.createFromOptions(vision, {
-      baseOptions: { modelAssetPath, delegate: "CPU" },
-      runningMode: "VIDEO",
-      numPoses: 1,
-    });
+    media.getTracks().forEach((track) => track.stop());
+    throw error;
   }
+  media.getVideoTracks()[0].addEventListener("ended", () => { if (stream === media) stopCamera(); });
+  return media;
 }
+
+function fitStage() {
+  if (!video.videoWidth) return;
+  $("stage").style.setProperty("--ratio", String(video.videoWidth / video.videoHeight));
+  $("stage").classList.toggle("mirrored", facing === "user");
+}
+
+const CAMERA_ERRORS = {
+  NotAllowedError: "Camera access is blocked. Allow it in your browser's site settings, then try again.",
+  NotFoundError: "No camera found on this device.",
+  NotReadableError: "Another app is using the camera. Close it, then try again.",
+};
 
 async function startCamera() {
-  if (stream) {
-    stopCamera();
-    return;
-  }
-
+  if (stream || starting) return;
   if (!navigator.mediaDevices?.getUserMedia) {
-    showToast("Camera access is unavailable in this browser. Use HTTPS or localhost.");
+    toast("The camera only works on https or localhost.");
     return;
   }
-
+  starting = true;
+  const button = $("cameraButton");
+  button.disabled = true;
+  button.textContent = "Getting ready…";
   try {
-    cameraButton.disabled = true;
-    statusBadge.textContent = "Starting";
-    cameraButton.textContent = "Starting...";
-
-    if (!poseLandmarker) await createPoseLandmarker();
-
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: {
-        facingMode: { ideal: facingMode },
-        width: { ideal: 1280 },
-        height: { ideal: 720 },
-      },
-    });
-
-    video.srcObject = stream;
-    await video.play();
-    updateCameraMirror();
-    cameraPlaceholder.classList.add("hidden");
-    cameraButton.disabled = false;
-    cameraButton.textContent = "Stop camera";
-    calibrateButton.disabled = false;
-    switchCameraButton.hidden = false;
-    statusBadge.textContent = "Camera live";
-    statusBadge.classList.add("live");
-    updateSessionControls();
-
-    await detectFrame();
+    // Ask for the camera first, so the permission question comes straight after the tap.
+    const media = await openStream();
+    try {
+      await detector.load();
+    } catch (error) {
+      media.getTracks().forEach((track) => track.stop());
+      throw Object.assign(new Error("Couldn't load the pose model. Check your connection and try again."), { cause: error, friendly: true });
+    }
+    stream = media;
+    lastVideoTime = -1;
+    fitStage();
+    resetTracking();
+    stopIntroFigure();
+    showCamera(true);
+    keepScreenOn(true);
+    onFrame();
+    $("stage").scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (error) {
     console.error(error);
-    cameraButton.disabled = false;
-    cameraButton.textContent = "Start camera";
-    statusBadge.textContent = "Camera off";
-    updateSessionControls();
-    showToast(error.message || "Could not start the camera.");
+    video.srcObject = null;
+    toast(error.friendly ? error.message : CAMERA_ERRORS[error.name] ?? "Couldn't start the camera. Try again.");
+  } finally {
+    starting = false;
+    button.disabled = false;
+    button.textContent = "Start camera";
+    refresh();
   }
+}
+
+function showCamera(on) {
+  document.querySelector(".layout").classList.toggle("is-live", on);
+  $("live").hidden = !on;
+  $("feedback").hidden = !on;
+  $("hud").hidden = !on;
+  if (on) $("intro").hidden = true;
+  else reveal($("intro"), { y: 0 });
+  if (on) revealAll([$("repRing"), ...document.querySelectorAll(".metric")]);
+}
+
+function resetTracking() {
+  reps.reset();
+  Object.values(necks).forEach((neck) => neck.reset());
 }
 
 function stopCamera() {
-  pauseSession();
-  if (animationFrame) cancelAnimationFrame(animationFrame);
-  animationFrame = null;
-  if (stream) stream.getTracks().forEach((track) => track.stop());
+  cancelCountdown();
+  cancelCalibration();
+  if (session?.running) session.pause(performance.now());
+  cancelAnimationFrame(frameRequest);
+  stream?.getTracks().forEach((track) => track.stop());
   stream = null;
   video.srcObject = null;
-  cameraPlaceholder.classList.remove("hidden");
-  cameraButton.textContent = "Start camera";
-  calibrateButton.disabled = true;
-  switchCameraButton.hidden = true;
-  statusBadge.textContent = "Camera off";
-  statusBadge.classList.remove("live");
-  postureWarning.hidden = true;
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  updateCameraMirror();
-  results.innerHTML = '<p class="empty-result">Start the camera to see posture angles.</p>';
-  badSince = { neckSide: null, neckFront: null };
-  if (!session) {
-    squatTracking = { descending: false, reachedDepth: false, reps: 0, lastRepMessage: "" };
-    repCount.textContent = "0";
-    squatFeedback.textContent = "Start the camera and stand side-on to begin.";
-    kneeMetric.textContent = "—";
-    depthMetric.textContent = "Waiting";
-    torsoMetric.textContent = "—";
-    depthMetricCard.classList.remove("good", "needs-work");
-    torsoMetricCard.classList.remove("good", "needs-work");
-  }
-  updateSessionControls();
-}
-
-function resizeCanvas() {
-  const rect = video.getBoundingClientRect();
-  canvas.width = rect.width * window.devicePixelRatio;
-  canvas.height = rect.height * window.devicePixelRatio;
-  canvas.style.width = `${rect.width}px`;
-  canvas.style.height = `${rect.height}px`;
-  context.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
-}
-
-function drawSkeleton(points) {
-  resizeCanvas();
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
-  const connections = [
-    [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
-    [11, 23], [12, 24], [23, 24], [23, 25], [25, 27],
-    [24, 26], [26, 28],
-  ];
-
-  context.lineWidth = 3;
-  context.strokeStyle = "rgba(52, 211, 153, 0.9)";
-  for (const [from, to] of connections) {
-    const a = points[from];
-    const b = points[to];
-    if (!visiblePoint(a) || !visiblePoint(b)) continue;
-    context.beginPath();
-    context.moveTo(a.x * width, a.y * height);
-    context.lineTo(b.x * width, b.y * height);
-    context.stroke();
-  }
-
-  context.fillStyle = "#34d399";
-  for (const point of points) {
-    if (!visiblePoint(point)) continue;
-    context.beginPath();
-    context.arc(point.x * width, point.y * height, 4, 0, Math.PI * 2);
-    context.fill();
+  drawSkeleton(canvas, video, null);
+  keepScreenOn(false);
+  $("stage").dataset.state = "idle";
+  $("stage").classList.remove("mirrored");
+  $("stage").style.removeProperty("--ratio");
+  showCamera(false);
+  if (session) {
+    refresh();
+    stopIntroFigure();
+    stopIntroFigure = mountFigure($("introFigure"), mode === "exercise" ? exercise.id : "neckSide");
+  } else {
+    showSetUp();
   }
 }
 
-function detectFrame() {
-  if (!stream || video.readyState < 2) {
-    animationFrame = requestAnimationFrame(detectFrame);
-    return;
-  }
-
-  if (video.currentTime !== lastVideoTime) {
-    lastVideoTime = video.currentTime;
-    const resultsByPose = poseLandmarker.detectForVideo(video, performance.now());
-    if (resultsByPose.landmarks?.length) {
-      const points = resultsByPose.landmarks[0];
-      drawSkeleton(points);
-
-      if (mode === "exercise") {
-        const measurements = getSquatMeasurements(points);
-        updateSquatResults(measurements);
-        const issues = [];
-        if (measurements && squatTracking.descending) {
-          if (measurements.torsoLean > 55) issues.push("torsoLean");
-          if (measurements.kneeAngle < 120 && !measurements.deepEnough) {
-            issues.push("squatDepth");
-          }
-        }
-        updateSessionIssues(issues, performance.now());
-      } else {
-        const partResults = {};
-        const now = performance.now();
-        const issues = [];
-        for (const name of selectedChecks()) {
-          const result = CHECKS[name](points);
-          if (!result) {
-            badSince[name] = null;
-            partResults[name] = null;
-            continue;
-          }
-
-          if (result.bad) {
-            badSince[name] ??= now;
-            issues.push(name);
-          } else {
-            badSince[name] = null;
-          }
-
-          const alert = Boolean(badSince[name] && now - badSince[name] > BAD_SECONDS * 1000);
-          partResults[name] = { ...result, alert };
-        }
-        updateSessionIssues(issues, now);
-        updateResultCards(partResults);
-      }
-      finishSessionIfGoalReached();
-    } else {
-      updateSessionIssues([], performance.now());
-      badSince = { neckSide: null, neckFront: null };
-      postureWarning.hidden = true;
-      if (mode === "exercise") {
-        updateSquatResults(null);
-      } else {
-        results.innerHTML = '<p class="empty-result">No pose detected. Move into camera view.</p>';
-      }
+async function flipCamera() {
+  if (!stream || starting) return;
+  starting = true;
+  $("switchButton").disabled = true;
+  const before = facing;
+  stream.getTracks().forEach((track) => track.stop());
+  try {
+    facing = facing === "user" ? "environment" : "user";
+    try {
+      stream = await openStream();
+    } catch {
+      facing = before;
+      stream = await openStream();
+      toast("Couldn't switch to the other camera.");
     }
+    lastVideoTime = -1;
+    fitStage();
+    resetTracking();
+  } catch (error) {
+    console.error(error);
+    stopCamera();
+    toast("The camera stopped. Start it again.");
+  } finally {
+    starting = false;
+    $("switchButton").disabled = false;
   }
+}
 
-  animationFrame = requestAnimationFrame(detectFrame);
+/* ---------- session ---------- */
+
+function beginCountdown() {
+  if (!stream || session || countdown || calibrating || !targets()) return;
+  $("report").hidden = true;
+  $("stage").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  let left = COUNTDOWN;
+  const box = $("countdown");
+  box.hidden = false;
+  const tick = () => {
+    if (left === 0) {
+      cancelCountdown();
+      startSession();
+      return;
+    }
+    box.textContent = left;
+    move(box, { opacity: [0, 1], scale: [1.6, 1] });
+    speak(String(left), { always: true });
+    left -= 1;
+  };
+  countdown = setInterval(tick, 1000);
+  tick();
+  refresh();
+}
+
+function cancelCountdown() {
+  clearInterval(countdown);
+  countdown = null;
+  $("countdown").hidden = true;
+}
+
+function startSession() {
+  const target = targets();
+  if (!target) return refresh();
+  resetTracking();
+  session = new Session({ mode, exercise, ...target }, performance.now());
+  speak("Go", { always: true });
+  refresh();
+}
+
+function togglePause() {
+  if (countdown) {
+    cancelCountdown();
+    return refresh();
+  }
+  if (!session) return;
+  const now = performance.now();
+  if (session.running) session.pause(now);
+  else if (stream) {
+    resetTracking();
+    session.resume(now);
+  }
+  refresh();
+}
+
+function finish() {
+  if (!session) return;
+  session.pause(performance.now());
+  const done = session;
+  session = null;
+  resetTracking();
+  showReport(done);
+  speak("Session complete", { always: true });
+  refresh();
+}
+
+function showReport(done) {
+  const { elapsedMs, badMs, issues } = done.report();
+  const isExercise = done.mode === "exercise";
+  const score = isExercise
+    ? done.reps ? Math.round((done.goodReps / done.reps) * 100) : 0
+    : elapsedMs ? Math.round((1 - badMs / elapsedMs) * 100) : 0;
+  $("reportTitle").textContent = isExercise ? `${done.exercise.name}: your results` : "Neck posture: your results";
+  const facts = isExercise
+    ? [["Good reps", `${done.goodReps} of ${done.reps}`], ["Sets finished", `${done.setsDone} of ${done.targetSets}`], ["Time", formatClock(elapsedMs)]]
+    : [["Session", formatClock(elapsedMs)], ["Time with an issue", formatLength(badMs)]];
+  const timed = Object.fromEntries(issues.map((issue) => [issue.name, issue]));
+  const rows = isExercise
+    ? Object.entries(done.repIssues).sort((a, b) => b[1] - a[1]).map(([name, count]) => ({
+      label: name === "range" ? "Not the full range" : done.exercise.issues[name][0],
+      tip: name === "range" ? done.exercise.shallow : done.exercise.issues[name][1],
+      value: `${count} ${count === 1 ? "rep" : "reps"}`, share: count / done.reps,
+    }))
+    : Object.values(timed).map(({ name, ms, longest }) => ({
+      label: name === "neckSide" ? "Head too far forward" : "Head tilted", tip: `Longest stretch ${formatLength(longest)}`,
+      value: formatLength(ms), share: ms / elapsedMs,
+    }));
+  const nothing = isExercise ? done.reps === 0 : false;
+  $("reportBody").innerHTML = `
+    <div class="report-top">
+      <p class="score"><strong>0%</strong><span>${isExercise ? "of reps with good form" : "of the time in good posture"}</span></p>
+      <dl>${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
+    </div>
+    <div class="report-rows">${nothing ? `<p class="note">No reps were counted. Check the camera position, then try again.</p>`
+      : rows.length ? rows.map((row) => `
+        <div class="report-row">
+          <span><strong>${row.label}</strong><small>${row.tip}</small></span><b>${row.value}</b>
+          <i><span data-share="${Math.min(1, row.share)}"></span></i>
+        </div>`).join("")
+      : `<p class="note">No issues spotted. Nicely done.</p>`}</div>`;
+  $("report").hidden = true;
+  reveal($("report"), { y: 24 });
+  countUp(document.querySelector(".score strong"), score, (value) => `${value}%`);
+  revealAll([...document.querySelectorAll(".report-row")]);
+  document.querySelectorAll("[data-share]").forEach((bar) => {
+    move(bar, { width: ["0%", `${bar.dataset.share * 100}%`] }, { duration: 0.7, ease: "easeOut", delay: 0.2 });
+  });
+  $("report").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  $("reportTitle").focus({ preventScroll: true });
 }
 
 function calibrate() {
-  if (!stream || calibrating) return;
-
-  calibrating = true;
-  calibrateButton.textContent = "Calibrating...";
-  calibrateButton.disabled = true;
-  updateSessionControls();
-  const measurements = { neckSide: [], neckFront: [] };
-
-  const collect = () => {
-    if (!stream) {
-      calibrating = false;
-      calibrateButton.textContent = "Calibrate";
-      calibrateButton.disabled = false;
-      updateSessionControls();
-      return;
-    }
-
-    const pose = poseLandmarker.detectForVideo(video, performance.now());
-    if (pose.landmarks?.length) {
-      const points = pose.landmarks[0];
-      for (const name of selectedChecks()) {
-        const result = CHECKS[name](points);
-        if (result) measurements[name].push(result.angle);
-      }
-    }
-  };
-
-  const interval = window.setInterval(collect, 200);
-  window.setTimeout(() => {
-    window.clearInterval(interval);
-    for (const name of selectedChecks()) {
-      if (measurements[name].length) {
-        const average = measurements[name].reduce((sum, value) => sum + value, 0) /
-          measurements[name].length;
-        limits[name] = Math.round((average + 3) * 10) / 10;
-      }
-    }
-    calibrating = false;
-    calibrateButton.textContent = "Calibrate";
-    calibrateButton.disabled = false;
-    updateSessionControls();
-    showToast("Calibration complete. Sit in a good posture when calibrating.");
+  if (!stream || session || countdown || calibrating) return;
+  calibrating = { samples: Object.fromEntries(checks.filter((c) => c.checked).map((c) => [c.value, []])) };
+  calibrating.timer = setTimeout(() => {
+    const { samples } = calibrating;
+    calibrating = null;
+    const done = Object.entries(samples).filter(([name, list]) => necks[name].calibrate(list)).map(([name]) => NECK_CHECKS[name].view);
+    toast(done.length ? `Calibrated for the ${done.join(" and ")} view.` : "Couldn't see you clearly. Turn side-on or face the camera, then try again.");
+    refresh();
   }, 3000);
+  refresh();
 }
 
-cameraButton.addEventListener("click", startCamera);
-calibrateButton.addEventListener("click", calibrate);
-sessionStartButton.addEventListener("click", startSession);
-sessionPauseButton.addEventListener("click", () => {
-  if (session?.running) {
-    pauseSession();
-  } else {
-    resumeSession();
-  }
-});
-sessionFinishButton.addEventListener("click", finishSession);
-newSessionButton.addEventListener("click", () => {
-  sessionReport.hidden = true;
-  updateSessionControls();
-});
-[postureHoursInput, postureMinutesInput, postureSecondsInput, targetRepsInput, targetSetsInput]
-  .forEach((input) => {
-    input.addEventListener("input", updateSessionControls);
+function cancelCalibration() {
+  if (!calibrating) return;
+  clearTimeout(calibrating.timer);
+  calibrating = null;
+}
+
+/* ---------- keeping the buttons in step ---------- */
+
+function refreshClock() {
+  const now = performance.now();
+  const target = targets();
+  let ms = 0;
+  if (session) ms = session.mode === "posture" ? session.durationMs - session.elapsed(now) : session.elapsed(now);
+  else if (mode === "posture") ms = target?.durationMs ?? 0;
+  $("clock").textContent = formatClock(session?.mode === "posture" ? Math.ceil(ms / 1000) * 1000 : ms);
+  $("clockLabel").textContent = mode === "posture" ? "Time left" : "Time";
+}
+
+function refresh() {
+  const busy = Boolean(session || countdown);
+  const isExercise = mode === "exercise";
+  $("startButton").hidden = busy;
+  $("startButton").textContent = isExercise ? "Start workout" : "Start session";
+  $("startButton").disabled = !stream || !targets() || Boolean(calibrating) || (!isExercise && !checks.some((c) => c.checked));
+  $("pauseButton").hidden = !busy;
+  $("pauseButton").textContent = countdown ? "Cancel" : session?.running ? "Pause" : "Resume";
+  $("pauseButton").disabled = !stream;
+  $("finishButton").hidden = !session;
+  $("calibrateButton").disabled = !stream || busy || Boolean(calibrating);
+  $("calibrateButton").textContent = calibrating ? "Hold still…" : "Calibrate";
+  [...inputs, ...checks, ...modeButtons, ...document.querySelectorAll("[data-exercise], [data-minutes]")]
+    .forEach((control) => { control.disabled = busy || Boolean(calibrating); });
+  document.querySelectorAll("[data-minutes]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(targets()?.durationMs === button.dataset.minutes * 60000));
   });
-modeButtons.forEach((button) => {
-  button.addEventListener("click", () => setMode(button.dataset.mode));
-});
-switchCameraButton.addEventListener("click", async () => {
-  if (!stream) return;
-  facingMode = facingMode === "user" ? "environment" : "user";
-  switchCameraButton.disabled = true;
 
-  stream.getTracks().forEach((track) => track.stop());
-  stream = null;
-
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: {
-        facingMode: { ideal: facingMode },
-        width: { ideal: 1280 },
-        height: { ideal: 720 },
-      },
-    });
-
-    video.srcObject = stream;
-    await video.play();
-    updateCameraMirror();
-    lastVideoTime = -1;
-    showToast(facingMode === "environment" ? "Back camera selected" : "Front camera selected");
-  } catch (error) {
-    console.error(error);
-    facingMode = facingMode === "environment" ? "user" : "environment";
-    showToast("Could not switch camera.");
-  } finally {
-    switchCameraButton.disabled = false;
-  }
-});
-
-checkboxes.forEach((checkbox) => {
-  checkbox.addEventListener("change", () => {
-    badSince[checkbox.value] = null;
-  });
-});
-
-window.addEventListener("resize", () => {
-  if (stream) resizeCanvas();
-});
-
-window.setInterval(() => {
-  if (session?.running) {
-    finishSessionIfGoalReached();
-    if (session?.running) {
-      const currentTime = sessionElapsedAt(performance.now());
-      sessionTimer.textContent = formatDuration(
-        session.mode === "posture"
-          ? Math.max(0, session.targetDurationMs - currentTime)
-          : currentTime
-      );
+  const dots = $("setDots");
+  dots.hidden = !isExercise || !targets();
+  if (!dots.hidden) {
+    const [total, done] = [session?.targetSets ?? targets().sets, session?.setsDone ?? 0];
+    dots.setAttribute("aria-label", `${done} of ${total} sets finished`);
+    if (dots.dataset.key !== `${done}/${total}`) {
+      dots.dataset.key = `${done}/${total}`;
+      dots.innerHTML = Array.from({ length: total }, (_, i) => `<i class="${i < done ? "done" : ""}"></i>`).join("");
+      if (done) pop(dots.children[done - 1], 2);
     }
   }
+
+  $("sessionHint").textContent = !targets()
+    ? isExercise ? "Use 1–100 reps and 1–20 sets." : "Use up to 180 minutes and 0–59 seconds."
+    : !stream ? session ? "Paused. Start the camera to carry on, or finish early." : "Start the camera first."
+    : countdown ? "Get into position."
+    : !session ? isExercise ? "Practise freely, or start a workout to track sets." : "Your results appear when the time is up."
+    : session.running ? isExercise ? "Counting. Your results appear after the last set." : "Watching your neck. Carry on with what you were doing."
+    : "Paused.";
+  refreshClock();
+}
+
+$("cameraButton").addEventListener("click", startCamera);
+$("stopButton").addEventListener("click", stopCamera);
+$("switchButton").addEventListener("click", flipCamera);
+$("startButton").addEventListener("click", beginCountdown);
+$("pauseButton").addEventListener("click", togglePause);
+$("finishButton").addEventListener("click", finish);
+$("calibrateButton").addEventListener("click", calibrate);
+$("newSessionButton").addEventListener("click", () => {
+  $("report").hidden = true;
+  $("stage").scrollIntoView({ behavior: "smooth", block: "nearest" });
+});
+$("voiceButton").addEventListener("click", () => {
+  voice = !voice;
+  $("voiceButton").setAttribute("aria-pressed", String(voice));
+  $("voiceButton").textContent = voice ? "Voice on" : "Voice off";
+  if (voice) speak("Voice on", { always: true });
+  else window.speechSynthesis?.cancel();
+});
+modeButtons.forEach((button) => button.addEventListener("click", () => chooseMode(button.dataset.mode)));
+inputs.forEach((input) => input.addEventListener("input", refresh));
+checks.forEach((check) => check.addEventListener("change", () => {
+  necks[check.value].reset();
+  buildLive();
+  refresh();
+}));
+document.querySelectorAll("[data-minutes]").forEach((button) => button.addEventListener("click", () => {
+  $("minutesInput").value = button.dataset.minutes;
+  $("secondsInput").value = 0;
+  refresh();
+}));
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !stream) return;
+  wakeLock = null; // browsers drop it when the page is hidden
+  keepScreenOn(true);
+});
+setInterval(() => {
+  if (!session?.running) return;
+  refreshClock();
+  if (session.isDone(performance.now())) finish();
 }, 250);
-updateSessionControls();
+
+buildPicker();
+chooseExercise(EXERCISES[0].id);
+chooseMode("exercise", { animated: false });

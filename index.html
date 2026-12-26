@@ -3,177 +3,126 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f5f6f4" />
-    <meta name="description" content="Phone-friendly posture tracking with MediaPipe Pose" />
+    <meta name="theme-color" content="#e9ecfb" />
+    <meta name="description" content="Checks your neck posture and exercise form with your camera. The video never leaves your device." />
     <title>Posture Check</title>
   </head>
   <body>
-    <main class="app-shell">
+    <div class="app">
       <header class="topbar">
-        <div>
-          <p class="eyebrow">Movement & posture</p>
-          <h1>Posture Check</h1>
-        </div>
-        <button id="cameraButton" class="camera-button" type="button">Start camera</button>
+        <h1>Posture Check</h1>
+        <nav class="modes" aria-label="Mode">
+          <span class="modes-pill" aria-hidden="true"></span>
+          <button type="button" data-mode="exercise" aria-pressed="true">Exercises</button>
+          <button type="button" data-mode="posture" aria-pressed="false">Posture</button>
+        </nav>
+        <button id="voiceButton" class="quiet" type="button" aria-pressed="false">Voice off</button>
       </header>
 
-      <nav class="mode-switch" aria-label="Tracking mode">
-        <button class="mode-button active" type="button" data-mode="posture" aria-pressed="true">Posture</button>
-        <button class="mode-button" type="button" data-mode="exercise" aria-pressed="false">Exercises</button>
-      </nav>
+      <main class="layout">
+        <div class="col col-main">
+          <section id="stage" class="stage" aria-label="Camera">
+            <div class="view">
+              <video id="camera" playsinline muted></video>
+              <canvas id="overlay"></canvas>
 
-      <section class="camera-card" aria-label="Camera preview">
-        <video id="camera" playsinline muted></video>
-        <canvas id="overlay"></canvas>
-        <div id="cameraPlaceholder" class="camera-placeholder">
-          <div class="phone-icon" aria-hidden="true"></div>
-          <p>Tap “Start camera” to begin</p>
-        </div>
-        <div id="postureWarning" class="posture-warning" role="status" aria-live="assertive" hidden>
-          <svg aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M12 3.5 22 21H2L12 3.5Z"></path>
-            <path d="M12 9v5"></path>
-            <circle cx="12" cy="17.5" r=".7"></circle>
-          </svg>
-          <span>Poor posture detected</span>
-        </div>
-        <div id="statusBadge" class="status-badge">Camera off</div>
-        <button id="switchCameraButton" class="switch-camera-button" type="button" hidden>
-          Switch camera
-        </button>
-      </section>
+              <div id="intro" class="intro">
+                <div id="introFigure" class="intro-figure"></div>
+                <div class="intro-text">
+                  <h2 id="introTitle"></h2>
+                  <p id="introSteps"></p>
+                  <p id="introCamera" class="intro-camera"></p>
+                  <button id="cameraButton" class="primary" type="button">Start camera</button>
+                  <p class="privacy">Video stays on this device.</p>
+                </div>
+              </div>
 
-      <section class="session-panel" aria-label="Tracking session">
-        <div id="postureSessionSettings" class="session-settings duration-settings">
-          <label>
-            Hours
-            <input id="postureHoursInput" type="number" min="0" max="99" step="1" value="0" />
-          </label>
-          <label>
-            Minutes
-            <input id="postureMinutesInput" type="number" min="0" max="59" step="1" value="5" />
-          </label>
-          <label>
-            Seconds
-            <input id="postureSecondsInput" type="number" min="0" max="59" step="1" value="0" />
-          </label>
-        </div>
-        <div id="exerciseSessionSettings" class="session-settings" hidden>
-          <label>
-            Reps per set
-            <input id="targetRepsInput" type="number" min="1" max="100" step="1" value="10" />
-          </label>
-          <label>
-            Sets
-            <input id="targetSetsInput" type="number" min="1" max="20" step="1" value="3" />
-          </label>
-        </div>
-        <div class="session-summary">
-          <div>
-            <p id="sessionTimerLabel" class="eyebrow">Time remaining</p>
-            <strong id="sessionTimer" class="session-timer">00:05:00</strong>
-          </div>
-          <div class="session-actions">
-            <button id="sessionStartButton" class="text-button" type="button" disabled>Start timer</button>
-            <button id="sessionPauseButton" class="text-button" type="button" hidden>Pause</button>
-            <button id="sessionFinishButton" class="text-button" type="button" hidden>Finish early</button>
-          </div>
-        </div>
-        <p id="sessionHint" class="session-hint">Start the camera, choose a mode, then begin your session.</p>
-        <div id="setControls" class="set-controls" hidden>
-          <span>
-            <strong id="setCount">0 / 3</strong> sets completed
-            <span aria-hidden="true"> · </span>
-            <strong id="repProgress">0 / 10</strong> reps this set
-          </span>
-        </div>
-      </section>
+              <div id="hud" class="hud" hidden>
+                <div id="repRing" class="ring">
+                  <svg viewBox="0 0 100 100" aria-hidden="true">
+                    <circle cx="50" cy="50" r="43" />
+                    <circle id="ringArc" class="ring-arc" cx="50" cy="50" r="43" pathLength="1" />
+                  </svg>
+                  <strong id="repCount">0</strong>
+                  <span id="repTarget">reps</span>
+                </div>
+                <div class="hud-buttons">
+                  <button id="switchButton" class="glass" type="button">Flip camera</button>
+                  <button id="stopButton" class="glass" type="button">Stop camera</button>
+                </div>
+              </div>
+              <div id="countdown" class="countdown" aria-live="assertive" hidden></div>
+            </div>
+            <p id="feedback" class="feedback" role="status" aria-live="polite" hidden></p>
+          </section>
 
-      <section id="postureControls" class="controls" aria-label="Posture checks">
-        <div class="section-heading">
-          <h2>Checks</h2>
-          <button id="calibrateButton" class="text-button" type="button" disabled>Calibrate</button>
+          <section id="live" class="live" aria-label="Live numbers" hidden></section>
+
+          <section id="cameraGuide" class="card guide" aria-label="Where to put the camera"></section>
+
+          <section id="report" class="card report" aria-live="polite" hidden>
+            <div class="card-head">
+              <h2 id="reportTitle" tabindex="-1"></h2>
+              <button id="newSessionButton" class="quiet" type="button">New session</button>
+            </div>
+            <div id="reportBody"></div>
+          </section>
         </div>
 
-        <label class="check-row">
-          <span>
-            <strong>Neck — Side</strong>
-            <small>Side view · forward head position</small>
-          </span>
-          <input type="checkbox" name="check" value="neckSide" checked />
-        </label>
-        <label class="check-row">
-          <span>
-            <strong>Neck — Front</strong>
-            <small>Front view · side tilt</small>
-          </span>
-          <input type="checkbox" name="check" value="neckFront" checked />
-        </label>
-      </section>
+        <div class="col col-side">
+          <section id="exercisePicker" class="picker" aria-label="Choose an exercise"></section>
 
-      <section id="exercisePanel" class="exercise-panel" aria-label="Exercise selection" hidden>
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">Choose an exercise</p>
-            <h2>Form check</h2>
-          </div>
-        </div>
-        <button class="exercise-card selected" type="button" aria-pressed="true">
-          <span class="exercise-icon" aria-hidden="true">↘</span>
-          <span class="exercise-description">
-            <strong>Bodyweight squat</strong>
-            <small>Side view · depth, knee bend &amp; torso</small>
-          </span>
-          <span class="exercise-tag">Ready</span>
-        </button>
-        <p class="exercise-tip">Set your camera at hip height and stand fully side-on, head to feet in frame.</p>
-      </section>
+          <section id="posturePicker" class="card" hidden>
+            <div class="card-head">
+              <h2>Neck checks</h2>
+              <button id="calibrateButton" class="quiet" type="button" disabled>Calibrate</button>
+            </div>
+            <label class="check">
+              <span><strong>From the side</strong><small>Is your head sitting too far forward?</small></span>
+              <input type="checkbox" name="check" value="neckSide" checked />
+            </label>
+            <label class="check">
+              <span><strong>From the front</strong><small>Is your head tilting to one side?</small></span>
+              <input type="checkbox" name="check" value="neckFront" checked />
+            </label>
+            <p class="note">Each check runs when you're turned the right way. Sit well and tap Calibrate to measure from your own good posture.</p>
+          </section>
 
-      <section id="postureResults" class="alerts" aria-live="polite">
-        <div class="section-heading">
-          <h2>Live results</h2>
+          <section class="card session" aria-label="Session">
+            <div id="exerciseSettings" class="fields">
+              <label>Reps per set <input id="repsInput" type="number" inputmode="numeric" min="1" max="100" value="10" /></label>
+              <label>Sets <input id="setsInput" type="number" inputmode="numeric" min="1" max="20" value="3" /></label>
+            </div>
+            <div id="postureSettings" hidden>
+              <div id="presets" class="presets" role="group" aria-label="Quick durations">
+                <button type="button" data-minutes="5">5 min</button>
+                <button type="button" data-minutes="15">15 min</button>
+                <button type="button" data-minutes="25">25 min</button>
+                <button type="button" data-minutes="45">45 min</button>
+              </div>
+              <div class="fields">
+                <label>Minutes <input id="minutesInput" type="number" inputmode="numeric" min="0" max="180" value="5" /></label>
+                <label>Seconds <input id="secondsInput" type="number" inputmode="numeric" min="0" max="59" value="0" /></label>
+              </div>
+            </div>
+            <div class="clock">
+              <div>
+                <span id="clockLabel">Time</span>
+                <strong id="clock">00:00</strong>
+              </div>
+              <div id="setDots" class="set-dots" role="img" hidden></div>
+            </div>
+            <div class="actions">
+              <button id="startButton" class="primary" type="button" disabled>Start workout</button>
+              <button id="pauseButton" class="quiet" type="button" hidden>Pause</button>
+              <button id="finishButton" class="quiet" type="button" hidden>Finish early</button>
+            </div>
+            <p id="sessionHint" class="note"></p>
+          </section>
         </div>
-        <div id="results">
-          <p class="empty-result">Start the camera to see posture angles.</p>
-        </div>
-      </section>
-
-      <section id="exerciseResults" class="alerts exercise-results" aria-live="polite" hidden>
-        <div class="section-heading">
-          <h2>Squat form</h2>
-          <div class="rep-count"><strong id="repCount">0</strong><span>reps</span></div>
-        </div>
-        <p id="squatFeedback" class="squat-feedback">Start the camera and stand side-on to begin.</p>
-        <div class="metric-grid">
-          <article class="metric-card">
-            <span>Knee bend</span>
-            <strong id="kneeMetric">—</strong>
-          </article>
-          <article id="depthMetricCard" class="metric-card">
-            <span>Depth</span>
-            <strong id="depthMetric">Waiting</strong>
-          </article>
-          <article id="torsoMetricCard" class="metric-card">
-            <span>Torso lean</span>
-            <strong id="torsoMetric">—</strong>
-          </article>
-        </div>
-      </section>
-
-      <section id="sessionReport" class="alerts session-report" aria-live="polite" hidden>
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">Session complete</p>
-            <h2 id="reportTitle">Session analytics</h2>
-          </div>
-          <button id="newSessionButton" class="text-button" type="button">New session</button>
-        </div>
-        <div id="reportSummary" class="report-summary"></div>
-        <div id="reportIssues" class="report-issues"></div>
-      </section>
-    </main>
-
-    <div id="toast" class="toast" role="alert"></div>
+      </main>
+    </div>
+    <div id="toast" class="toast" role="alert" hidden></div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
