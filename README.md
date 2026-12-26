@@ -1,52 +1,50 @@
 # Posture Check
 
-A phone-friendly posture tracking web app using MediaPipe Pose and the browser camera.
+Checks your neck posture and counts exercise reps with your camera, using MediaPipe Pose. The video never leaves your device.
 
-## Run locally on Windows
+## Run it
 
-1. Install Node.js 20 or newer.
-2. Open this folder in VS Code.
-3. Open the terminal and run:
+Needs Node.js 22 or newer.
 
-   ```powershell
-   npm install
-   npm run dev
-   ```
+```bash
+npm install
+npm run dev      # http://localhost:5173
+npm test         # rep counting, form checks, neck angles and session timing
+npm run build    # output in dist/
+```
 
-4. Open `http://localhost:5173` in Chrome or Edge.
+Browsers only allow the camera on `localhost` or HTTPS, so use a deployed address to test on a phone.
 
-Camera access is allowed on `localhost`. Camera access from a phone to a computer is best done with HTTPS after deployment.
+## Exercises
 
-## Use on a phone
+Keep the phone upright with the lens level, not tilted up or down. 0° means the camera is straight in front of you, and 90° means it's directly to your side.
 
-1. Sit side-on to the camera for the **Neck — Side** forward-head check.
-2. Face the camera for the **Neck — Front** head-tilt check.
-3. Tap **Start camera** and allow camera permission.
-4. Select one or both neck checks.
-5. For best thresholds, sit in your good posture and tap **Calibrate**.
-6. Bad posture must remain above the threshold for 1 second before an alert appears.
-7. Use **Switch camera** while the camera is open to choose the front or back camera on a phone.
-8. Enter the session duration in hours, minutes, and seconds, then tap **Start timer**. The countdown automatically opens the report when it ends; you can pause it or finish early. The report summarizes time with errors and duration per incorrect posture, including the longest continuous interval.
+| Exercise | Camera angle | Camera height | Distance | In the picture | Form checks |
+|---|---|---|---|---|---|
+| Bodyweight squat | 90°, side | Hip | 2.5–3 m | Head to feet | Depth, torso lean |
+| Bicep curl | 90°, side | Chest | 1.5–2 m | Head to hips | Range, elbow drift, body swing |
+| Side arm raise | 0°, front | Chest | 2–2.5 m | Head to hips, arms wide | Range, too high, uneven, bent elbows |
+| Overhead press | 0°, front | Chest | 2–2.5 m | Hips to raised hands | Range, uneven, side lean |
+| Standing knee raise | 0°, front | Hip | 2.5–3 m | Head to feet | Knee height, side lean |
 
-## Check a squat
+## Neck checks
 
-1. Select **Exercises** and choose **Bodyweight squat**.
-2. Position the camera at hip height, side-on, with your full body in frame.
-3. Enter your reps per set and number of sets, then start a workout. Stand tall to begin; the app tracks knee bend, squat depth, torso lean, and completed reps.
-4. Sets advance automatically when the rep target is reached, and the report opens after the final set. You can pause or finish early to review progress, time with form issues, and the total and longest duration for each detected issue.
-5. Use the on-screen feedback as a form guide. Camera-based estimates are approximate and are not a substitute for professional coaching.
+- **From the side (90°):** head too far forward. Alerts above 15°.
+- **From the front (0°):** head tilted to one side. Alerts above 6°, measured against your shoulders.
 
-## Deploy on Netlify
+Put the camera at eye level. An alert needs a full second of poor posture. **Calibrate** measures from your own good posture instead of the defaults.
 
-1. Push this project to GitHub.
-2. Sign in at <https://app.netlify.com>.
-3. Choose **Add new project** → **Import an existing project** → GitHub.
-4. Select this repository.
-5. Set:
-   - Build command: `npm run build`
-   - Publish directory: `dist`
-6. Deploy the site.
-7. Open the generated HTTPS address on your phone.
-8. Allow camera access when prompted.
+## How detection works
 
-Netlify provides HTTPS, which is required for browser camera access on a phone.
+- Uses the full MediaPipe pose model, and switches to the lite one if the device is too slow.
+- Corrects angles for the shape of the video, and ignores points MediaPipe guesses outside the picture.
+- Only measures when you're turned the right way for that check.
+- Smooths the numbers. A rep needs a clear start, movement and return, so shaking or a few hidden frames don't change the count.
+
+Thresholds are in `src/pose/exercises.js` and `src/pose/neckTracker.js`. To add an exercise, add an entry to `EXERCISES` and a figure in `src/ui/figure.js`.
+
+Camera estimates are approximate. They're a guide, not medical advice or professional coaching.
+
+## Deploy
+
+Any static host works. Build command: `npm run build`. Output folder: `dist`.

@@ -1,0 +1,138 @@
+import { Smoother, Steady, ViewCheck, clamp } from "./geometry.js";
+import { partsVisible, sideOf } from "./exercises.js";
+
+const START = 0.3;       // a rep starts once 30% of the movement is done
+const END = 0.15;        // and ends once you're back within 15% of the start
+const MIN_PEAK = 0.45;   // less than this is a fidget, not a rep
+const MIN_REP_MS = 500;
+const LOST_MS = 600;     // a few hidden frames don't cancel a rep
+const READY_MS = 3000;   // hidden for longer than this between reps: go back to the start position first
+
+/** Turns frames into reps and form mistakes for one exercise. */
+export class RepTracker {
+  constructor(exercise) {
+    this.exercise = exercise;
+    this.view = new ViewCheck(exercise.view, exercise.view === "side" ? 55 : 45);
+    this.smoothers = {};
+    this.reset();
+  }
+
+  reset() {
+    this.view.reset();
+    this.reps = 0;
+    this.goodReps = 0;
+    this.repIssues = {};
+    this.side = null;
+    this.ready = false;
+    this.rep = null;
+    this.message = "";
+    this.lastSeen = null;
+    this.last = null;
+    this.smoothers = {};
+    this.steady = Object.fromEntries(Object.keys(this.exercise.issues).map((name) => [name, new Steady(250)]));
+  }
+
+  smooth(name, value, now) {
+    if (typeof value !== "number") return value;
+    this.smoothers[name] ??= new Smoother(name === "signal" && this.exercise.target < 2 ? { beta: 4 } : {});
+    return this.smoothers[name].next(value, now);
+  }
+
+  /** Side-on, measure the arm and leg nearest the camera, and don't swap in the middle of a rep. */
+  chooseSide(points) {
+    const score = (name) => {
+      const s = sideOf(points, name);
+      return this.exercise.parts.reduce((sum, part) => sum + s[part].visibility, 0) / this.exercise.parts.length;
+    };
+    const [left, right] = [score("left"), score("right")];
+    if (!this.side) this.side = left >= right ? "left" : "right";
+    else if (!this.rep && Math.abs(left - right) > 0.15) this.side = left > right ? "left" : "right";
+  }
+
+  /** `turn` is from bodyTurn(). Returns what the screen needs, plus `rep` on the frame a rep completes. */
+  next(points, turn, now) {
+    if (!points) return this.lost("hidden", now);
+    if (this.exercise.view === "side") this.chooseSide(points);
+    if (!partsVisible(this.exercise, points, this.side)) return this.lost("hidden", now);
+    // Moving arms and legs can upset the turn estimate, so only a lasting change interrupts a rep.
+    if (!this.view.next(turn, now)) return this.lost("view", now);
+    const raw = this.exercise.measure(points, this.side);
+    if (!raw) return this.lost("hidden", now);
+
+    if (this.lastSeen != null && now - this.lastSeen > READY_MS) this.ready = false;
+    this.lastSeen = now;
+    const { rest, target } = this.exercise;
+    const signal = this.smooth("signal", raw.signal, now);
+    const progress = clamp((signal - rest) / (target - rest), 0, 1.3);
+    const metrics = Object.fromEntries(
+      Object.entries(raw.metrics).map(([name, value]) => [name, this.smooth(name, value, now)]));
+
+    if (progress < END) this.ready = true;
+    if (this.ready && !this.rep && progress > START) {
+      this.rep = { startedAt: now, peak: 0, full: false, issues: new Set() };
+      this.message = "";
+    }
+
+    const issues = Object.keys(this.steady).filter((name) =>
+      this.steady[name].next(Boolean(this.rep && raw.issues[name]), now));
+
+    let finished = null;
+    if (this.rep) {
+      this.rep.peak = Math.max(this.rep.peak, progress);
+      this.rep.full ||= raw.full && progress > 0.7;
+      issues.forEach((name) => this.rep.issues.add(name));
+      if (progress < END) finished = this.finishRep(now);
+    }
+
+    this.last = {
+      state: "tracking", progress: clamp(progress, 0, 1), metrics, issues, reps: this.reps, goodReps: this.goodReps,
+      inRep: Boolean(this.rep), full: Boolean(this.rep?.full),
+      feedback: this.feedback(issues, progress), rep: finished,
+    };
+    return this.last;
+  }
+
+  finishRep(now) {
+    const { startedAt, peak, full, issues } = this.rep;
+    this.rep = null;
+    if (peak < MIN_PEAK) {
+      this.message = `Not counted. ${this.exercise.shallow}`;
+      return null;
+    }
+    if (now - startedAt < MIN_REP_MS) {
+      this.message = "Too fast to count. Slow down.";
+      return null;
+    }
+    const problems = [...issues];
+    if (!full) problems.push("range");
+    const good = !problems.length;
+    this.reps += 1;
+    if (good) this.goodReps += 1;
+    for (const name of problems) this.repIssues[name] = (this.repIssues[name] ?? 0) + 1;
+    this.message = good ? "Good rep!" : full ? this.exercise.issues[problems[0]][1] : this.exercise.shallow;
+    return { good, problems };
+  }
+
+  feedback(issues, progress) {
+    if (issues.length) return this.exercise.issues[issues[0]][1];
+    if (this.rep?.full) return "That's the full range. Return with control.";
+    if (this.rep) return progress > 0.6 ? "Nearly there, keep going." : "Good, keep moving with control.";
+    if (this.message) return this.message;
+    return this.ready ? "Ready. Start your first rep." : this.exercise.start;
+  }
+
+  lost(state, now) {
+    if (this.last && this.lastSeen != null && now - this.lastSeen < LOST_MS) return { ...this.last, rep: null };
+    if (this.rep) this.ready = false;
+    this.rep = null;
+    this.last = null;
+    Object.values(this.steady).forEach((steady) => steady.reset());
+    return {
+      state, progress: 0, metrics: {}, issues: [], reps: this.reps, goodReps: this.goodReps, inRep: false, full: false,
+      rep: null,
+      feedback: state === "view"
+        ? this.exercise.view === "side" ? "Turn side-on to the camera." : "Turn to face the camera."
+        : `Step back so the camera can see you: ${this.exercise.camera.fit.toLowerCase()}.`,
+    };
+  }
+}
