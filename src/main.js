@@ -1,11 +1,14 @@
 import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/figtree";
 import "./styles.css";
+import { analyse } from "./analysis.js";
+import { pastWorkouts, saveWorkout } from "./history.js";
 import { PoseDetector } from "./pose/detector.js";
 import { EXERCISES, exerciseById } from "./pose/exercises.js";
 import { NECK_CHECKS, NeckTracker } from "./pose/neckTracker.js";
 import { RepTracker } from "./pose/repTracker.js";
 import { Session, formatClock, formatLength } from "./session.js";
+import { analysisOpen, onAnalysisClose, openAnalysis } from "./ui/analysisDialog.js";
 import { cameraDrawing, mountFigure } from "./ui/figure.js";
 import { countUp, move, pop, reveal, revealAll, say } from "./ui/motion.js";
 import { drawSkeleton } from "./ui/overlay.js";
@@ -39,6 +42,7 @@ let lastVideoTime = -1;
 let session = null;
 let countdown = null;
 let calibrating = null;
+let lastAnalysis = null;
 let voice = false;
 let lastSpoken = { text: "", at: 0 };
 let wakeLock = null;
@@ -255,6 +259,7 @@ function onFrame() {
   frameRequest = requestAnimationFrame(onFrame);
   if (!stream || video.readyState < 2 || video.currentTime === lastVideoTime) return;
   lastVideoTime = video.currentTime;
+  if (analysisOpen()) return; // reading the results, so don't count or talk
   const now = performance.now();
   const { points, turn } = detector.detect(video, now);
   let state = "idle";
@@ -466,48 +471,44 @@ function finish() {
   const done = session;
   session = null;
   resetTracking();
-  showReport(done);
+  if (done.mode === "exercise") showAnalysis(done);
+  else showReport(done);
   speak("Session complete", { always: true });
   refresh();
 }
 
+function showAnalysis(done) {
+  const result = analyse(done, done.savedMs);
+  const earlier = pastWorkouts(done.exercise.id);
+  const saved = result.reps.length > 0 && saveWorkout(result);
+  lastAnalysis = [result, earlier, saved];
+  openAnalysis(...lastAnalysis);
+}
+
 function showReport(done) {
   const { elapsedMs, badMs, issues } = done.report();
-  const isExercise = done.mode === "exercise";
-  const score = isExercise
-    ? done.reps ? Math.round((done.goodReps / done.reps) * 100) : 0
-    : elapsedMs ? Math.round((1 - badMs / elapsedMs) * 100) : 0;
-  $("reportTitle").textContent = isExercise ? `${done.exercise.name}: your results` : "Neck posture: your results";
-  const facts = isExercise
-    ? [["Good reps", `${done.goodReps} of ${done.reps}`], ["Sets finished", `${done.setsDone} of ${done.targetSets}`], ["Time", formatClock(elapsedMs)]]
-    : [["Session", formatClock(elapsedMs)], ["Time with an issue", formatLength(badMs)]];
-  const timed = Object.fromEntries(issues.map((issue) => [issue.name, issue]));
-  const rows = isExercise
-    ? Object.entries(done.repIssues).sort((a, b) => b[1] - a[1]).map(([name, count]) => ({
-      label: name === "range" ? "Not the full range" : done.exercise.issues[name][0],
-      tip: name === "range" ? done.exercise.shallow : done.exercise.issues[name][1],
-      value: `${count} ${count === 1 ? "rep" : "reps"}`, share: count / done.reps,
-    }))
-    : Object.values(timed).map(({ name, ms, longest }) => ({
-      label: name === "neckSide" ? "Head too far forward" : "Head tilted", tip: `Longest stretch ${formatLength(longest)}`,
-      value: formatLength(ms), share: ms / elapsedMs,
-    }));
-  const nothing = isExercise ? done.reps === 0 : false;
+  const score = elapsedMs ? Math.round((1 - badMs / elapsedMs) * 100) : 0;
+  $("reportTitle").textContent = "Neck posture: your results";
+  const rows = issues.map(({ name, ms, longest }) => ({
+    label: name === "neckSide" ? "Head too far forward" : "Head tilted", tip: `Longest stretch ${formatLength(longest)}`,
+    value: formatLength(ms), share: ms / elapsedMs,
+  }));
   $("reportBody").innerHTML = `
     <div class="report-top">
-      <p class="score"><strong>0%</strong><span>${isExercise ? "of reps with good form" : "of the time in good posture"}</span></p>
-      <dl>${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
+      <p class="score"><strong>0%</strong><span>of the time in good posture</span></p>
+      <dl>
+        <div><dt>Session</dt><dd>${formatClock(elapsedMs)}</dd></div>
+        <div><dt>Time with an issue</dt><dd>${formatLength(badMs)}</dd></div>
+      </dl>
     </div>
-    <div class="report-rows">${nothing ? `<p class="note">No reps were counted. Check the camera position, then try again.</p>`
-      : rows.length ? rows.map((row) => `
-        <div class="report-row">
-          <span><strong>${row.label}</strong><small>${row.tip}</small></span><b>${row.value}</b>
-          <i><span data-share="${Math.min(1, row.share)}"></span></i>
-        </div>`).join("")
-      : `<p class="note">No issues spotted. Nicely done.</p>`}</div>`;
+    <div class="report-rows">${rows.length ? rows.map((row) => `
+      <div class="report-row">
+        <span><strong>${row.label}</strong><small>${row.tip}</small></span><b>${row.value}</b>
+        <i><span data-share="${Math.min(1, row.share)}"></span></i>
+      </div>`).join("") : `<p class="note">No issues spotted. Nicely done.</p>`}</div>`;
   $("report").hidden = true;
   reveal($("report"), { y: 24 });
-  countUp(document.querySelector(".score strong"), score, (value) => `${value}%`);
+  countUp(document.querySelector("#report .score strong"), score, (value) => `${value}%`);
   revealAll([...document.querySelectorAll(".report-row")]);
   document.querySelectorAll("[data-share]").forEach((bar) => {
     move(bar, { width: ["0%", `${bar.dataset.share * 100}%`] }, { duration: 0.7, ease: "easeOut", delay: 0.2 });
@@ -557,6 +558,7 @@ function refresh() {
   $("pauseButton").textContent = countdown ? "Cancel" : session?.running ? "Pause" : "Resume";
   $("pauseButton").disabled = !stream;
   $("finishButton").hidden = !session;
+  $("reopenButton").hidden = busy || !isExercise || !lastAnalysis;
   $("calibrateButton").disabled = !stream || busy || Boolean(calibrating);
   $("calibrateButton").textContent = calibrating ? "Hold still…" : "Calibrate";
   [...inputs, ...checks, ...modeButtons, ...document.querySelectorAll("[data-exercise], [data-minutes]")]
@@ -594,6 +596,11 @@ $("startButton").addEventListener("click", beginCountdown);
 $("pauseButton").addEventListener("click", togglePause);
 $("finishButton").addEventListener("click", finish);
 $("calibrateButton").addEventListener("click", calibrate);
+$("reopenButton").addEventListener("click", () => openAnalysis(...lastAnalysis));
+onAnalysisClose(() => {
+  resetTracking();
+  refresh();
+});
 $("newSessionButton").addEventListener("click", () => {
   $("report").hidden = true;
   $("stage").scrollIntoView({ behavior: "smooth", block: "nearest" });

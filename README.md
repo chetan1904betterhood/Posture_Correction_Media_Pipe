@@ -34,6 +34,18 @@ Keep the phone upright with the lens level, not tilted up or down. 0° means the
 
 Put the camera at eye level. An alert needs a full second of poor posture. **Calibrate** measures from your own good posture instead of the defaults.
 
+## Workout analysis
+
+A pop-up opens after each workout, and **See last analysis** opens it again. It shows:
+
+- the one thing to work on next, and other corrections
+- how far each rep went, its speed and what to fix
+- left and right compared, where the camera can see both
+- whether form dropped as you tired (needs 6 reps)
+- progress against earlier workouts, stored only in this browser
+
+The advice comes from fixed rules in `src/analysis.js`.
+
 ## How detection works
 
 - Uses the full MediaPipe pose model, and switches to the lite one if the device is too slow.
